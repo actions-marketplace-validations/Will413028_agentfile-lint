@@ -56,11 +56,52 @@ def matches(path: str, globs: list[str]) -> bool:
     return any(glob_to_regex(g).match(path) for g in globs)
 
 
+@functools.lru_cache(maxsize=None)
+def _compile_glob_filter(globs: tuple[str, ...]):
+    """Compile `globs` into fast exact/suffix sets and regexes (preserving the `.local.md` rule)."""
+    nonlocal_exact: set[str] = set()
+    nonlocal_suffixes: set[str] = set()
+    nonlocal_wildcards: list[tuple[re.Pattern[str], str]] = []
+    local_exact: set[str] = set()
+    local_suffixes: set[str] = set()
+    local_wildcards: list[tuple[re.Pattern[str], str]] = []
+
+    for g in globs:
+        is_local = g.endswith(LOCAL_SUFFIX)
+        ex, sf, wc = (local_exact, local_suffixes, local_wildcards) if is_local else (nonlocal_exact, nonlocal_suffixes, nonlocal_wildcards)
+        if "*" not in g and "?" not in g:
+            ex.add(g)
+        elif g.startswith("**/") and "*" not in g[3:] and "?" not in g[3:]:
+            lit = g[3:]
+            ex.add(lit)
+            sf.add("/" + lit)
+        else:
+            # Extract trailing literal suffix after the last glob wildcard to reject non-matching paths cheaply.
+            last_wild = max(g.rfind("*"), g.rfind("?"))
+            tail = g[last_wild + 1:]
+            wc.append((glob_to_regex(g), tail))
+
+    sf_tuple = tuple(nonlocal_suffixes)
+    local_sf_tuple = tuple(local_suffixes)
+
+    def match(path: str) -> bool:
+        if path.endswith(LOCAL_SUFFIX):
+            if path in local_exact or (local_sf_tuple and path.endswith(local_sf_tuple)):
+                return True
+            return any((not tail or path.endswith(tail)) and pat.match(path) for pat, tail in local_wildcards)
+        if path in nonlocal_exact or (sf_tuple and path.endswith(sf_tuple)):
+            return True
+        return any((not tail or path.endswith(tail)) and pat.match(path) for pat, tail in nonlocal_wildcards)
+
+    return match
+
+
 def discovered(path: str, globs: list[str]) -> bool:
     """Whether discovery takes `path`: a glob matches it, and a `.local.md` file only through a glob
     that itself ends in `.local.md`."""
-    local = path.endswith(LOCAL_SUFFIX)
-    return any((not local or g.endswith(LOCAL_SUFFIX)) and glob_to_regex(g).match(path) for g in globs)
+    if not globs:
+        return False
+    return _compile_glob_filter(tuple(globs))(path)
 
 
 def repo_root(cwd: Path) -> Path:
@@ -104,7 +145,10 @@ def list_files(root: Path, use_git: bool = True) -> list[str]:
 def matching_files(root: Path, globs: list[str], files: list[str]) -> list[str]:
     """Files from `files` (`list_files`) matching `globs` that exist in the working tree (staged
     deletions skipped)."""
-    return [p for p in files if discovered(p, globs) and (root / p).is_file()]
+    if not globs:
+        return []
+    match = _compile_glob_filter(tuple(globs))
+    return [p for p in files if match(p) and (root / p).is_file()]
 
 
 def aliases(root: Path, paths: list[str]) -> dict[str, str]:

@@ -7,7 +7,7 @@ only with `preset:strict`, and how often it was wrong when measured. Every key i
 Every rule in the table except `allowlist` and `disable` has an id and an alias (the name after the level in
 `--list-rules`); `allowlist`, `disable` and `E0` have only their id. The alias works wherever the id does:
 `[rules.file-lines]` is `[rules.R1b]`, an allowlist entry may say `rule = "file-lines"`, and an override
-may say `rules = { file-lines = "warn" }`. Each config file is resolved on its own before merging, so a
+may say `rules = { file-lines = "off" }`. Each config file is resolved on its own before merging, so a
 repo's `[rules.file-lines]` overrides a preset's `[rules.R1b]`; one file that names a rule both ways
 fails (exit 2). Findings and error messages always print the id.
 
@@ -17,66 +17,77 @@ cannot judge. R5a in particular gets no fix and no suggestion: in a measured sam
 54 were translated copies or examples that deleting the line would break, and telling them apart is a
 path heuristic, not an objective check.
 
-Each id is one check with one level (docs/adr/0005). The ids R1, R4 and R5 of 0.6.0 and their aliases
-`size`, `rot` and `duplicates` were split in 0.7.0 and fail the configuration with a message naming the
-new ids.
+Each id is one check with one level (docs/adr/0005). The ids R1 and R5 of 0.6.0 and their aliases
+`size` and `duplicates` were split in 0.7.0 and fail the configuration with a message naming the new
+ids; R4 and `rot` now name R4a only. R4b and `narrative-words` were removed in 0.12.0 and fail the
+configuration with a message saying to delete them (docs/adr/0010).
 
 | Rule | Alias | Checks | Kind | Default | `preset:strict` |
 |---|---|---|---|---|---|
-| [R1a](#r1a-to-r1e-size) | `file-bytes` | bytes per file | objective | error, no limit set | same |
-| [R1b](#r1a-to-r1e-size) | `file-lines` | lines per file | objective | warn (200 lines) | same |
-| [R1c](#r1a-to-r1e-size) | `path-bytes` | combined bytes of the files on a path | objective | error (32 KiB) | same |
+| [R1a](#r1a-to-r1e-size) | `file-bytes` | bytes per file | objective | error (`.agents/rules/*.md` 24,000 B) | error (`+ GEMINI.md` 24,000 B) |
+| [R1b](#r1a-to-r1e-size) | `file-lines` | lines per file | objective guidance | off | error (200 lines) |
+| [R1c](#r1a-to-r1e-size) | `path-bytes` | combined bytes of the files on a path | objective | error (32 KiB or `.codex/config.toml`) | same |
 | [R1d](#r1a-to-r1e-size) | `line-length` | characters per line | objective | off | off |
-| [R1e](#r1a-to-r1e-size) | `file-chars` | characters per file Claude Code loads on demand | objective | warn (40,000 characters) | same |
-| [R2](#r2-shape) | `shape` | required headings and file shape | objective, needs config | warn | warn |
-| [R3a](#r3a-test-names) | `test-names` | a backticked test name is defined | objective | warn | warn |
-| [R3b](#r3b-path-references) | `path-refs` | a backticked path exists | heuristic | off | warn |
-| [R3c](#r3c-spec-references) | `spec-refs` | a `§N` reference matches a spec heading | objective, needs config | warn | warn |
-| [R4a](#r4a-and-r4b-rot) | `dated-refs` | dates and issue numbers | heuristic | off | warn |
-| [R4b](#r4a-and-r4b-rot) | `narrative-words` | narrative words | heuristic | off | warn |
-| [R5a](#r5a-and-r5b-duplicates) | `ancestor-duplicates` | lines a file repeats from an ancestor file | objective match, heuristic intent | warn (same-name pairs) | warn (any pair) |
-| [R5b](#r5a-and-r5b-duplicates) | `sibling-duplicates` | lines repeated in other files | heuristic | off | warn |
-| [R6](#r6-copied-constants) | `constants` | values copied from code | heuristic | off | warn |
-| [C1](#c1-claudemd) | `claude-md` | `CLAUDE.md` only imports `AGENTS.md` | convention | off | warn |
-| [S1](#s1-to-s14-skillmd) | `skill-yaml` | `SKILL.md` frontmatter is valid YAML and a mapping | objective | warn | same |
-| [S2](#s1-to-s14-skillmd) | `skill-lines` | `SKILL.md` has fewer than 500 lines | objective | warn | same |
-| [S3](#s1-to-s14-skillmd) | `skill-listing-chars` | `description` plus `when_to_use` fit `max_chars` (1536) | objective | warn | same |
-| [S4](#s1-to-s14-skillmd) | `skill-metadata-map` | `metadata` is a map | objective | warn | same |
-| [S5](#s1-to-s14-skillmd) | `skill-frontmatter` | `SKILL.md` has frontmatter | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S6](#s1-to-s14-skillmd) | `skill-name-length` | `name` is 1 to 64 characters | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S7](#s1-to-s14-skillmd) | `skill-name-chars` | `name` characters | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S8](#s1-to-s14-skillmd) | `skill-name-dir` | `name` equals the directory name | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S9](#s1-to-s14-skillmd) | `skill-description` | `description` is 1 to 1024 characters | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S10](#s1-to-s14-skillmd) | `skill-compatibility` | `compatibility` is 1 to 500 characters | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S11](#s1-to-s14-skillmd) | `skill-keys` | only the specification's six frontmatter keys | objective, for upload (`preset:agentskills`: warn) | off | off |
-| [S12](#s1-to-s14-skillmd) | `skill-name-refused` | no character Claude Code refuses in `name` or the directory name | objective | warn | same |
-| [S13](#s1-to-s14-skillmd) | `skill-compaction-tokens` | the body fits the tokens Claude Code keeps after compaction (`max_tokens`, 5000) | estimate | off | warn |
-| [S14](#s1-to-s14-skillmd) | `skill-links` | a relative Markdown link points to a tracked file or directory | objective | warn | same |
-| [P1](#p1-to-p5-rule-files) | `rule-yaml` | a rule file's frontmatter is valid YAML | objective | warn | same |
-| [P2](#p1-to-p5-rule-files) | `rule-paths-type` | `paths` is a glob or a list of globs | objective | warn | same |
-| [P3](#p1-to-p5-rule-files) | `rule-paths-match` | every `paths` pattern matches a tracked file | objective | warn | same |
-| [P4](#p1-to-p5-rule-files) | `rule-paths-key` | no key that looks like a misspelt `paths` | objective match, inferred intent | warn | same |
-| [P5](#p1-to-p5-rule-files) | `rule-paths-item` | every item of the `paths` list is a string | objective | warn | same |
-| [H1](#h1-to-h9-hooks) | `settings-json` | a settings file is valid JSON and an object | objective | warn | same |
-| [H2](#h1-to-h9-hooks) | `hooks-event` | hook event names are documented ones | objective | warn | same |
-| [H3](#h1-to-h9-hooks) | `hooks-shape` | `hooks`, event lists, matcher groups and handler lists have the documented shape | objective | warn | same |
-| [H4](#h1-to-h9-hooks) | `hooks-type` | every hook handler has a documented `type` | objective | warn | same |
-| [H5](#h1-to-h9-hooks) | `hooks-required` | every hook handler has its type's required fields | objective | warn | same |
-| [H6](#h1-to-h9-hooks) | `hooks-empty-command` | a command hook's `command` is not empty | objective | warn | same |
-| [H7](#h1-to-h9-hooks) | `hooks-command-path` | a script a hook command runs from the project directory exists | objective | warn | same |
-| [H8](#h1-to-h9-hooks) | `hooks-command-exec` | a script a hook command runs directly has execute permission | objective | warn | same |
-| [H9](#h1-to-h9-hooks) | `settings-misplaced-key` | a settings file has no top-level key that belongs somewhere else | objective | warn | same |
-| [A1](#a1-to-a7-subagent-files) | `agent-yaml` | a subagent file's frontmatter is valid YAML and a mapping | objective | warn | same |
-| [A2](#a1-to-a7-subagent-files) | `agent-frontmatter` | a subagent file has frontmatter | objective, `ignore` for files that are not subagents | warn | same |
-| [A3](#a1-to-a7-subagent-files) | `agent-name` | a subagent file has a `name` | objective | warn | same |
-| [A4](#a1-to-a7-subagent-files) | `agent-description` | a subagent file has a `description` | objective | warn | same |
-| [A5](#a1-to-a7-subagent-files) | `agent-duplicate-name` | no two subagent files in one agents directory share a `name` | objective | warn | same |
-| [A6](#a1-to-a7-subagent-files) | `agent-tools` | every entry of a subagent file's `tools` names a tool Claude Code knows | objective | warn | same |
-| [A7](#a1-to-a7-subagent-files) | `agent-disallowed-tools` | every entry of a subagent file's `disallowedTools` names a tool Claude Code knows | objective | warn | same |
-| [M1](#m1-to-m4-mcpjson) | `mcp-json` | `.mcp.json` is valid JSON and an object | objective | warn | same |
-| [M2](#m1-to-m4-mcpjson) | `mcp-servers` | servers sit under an `mcpServers` object | objective | warn | same |
-| [M3](#m1-to-m4-mcpjson) | `mcp-type` | every server entry is an object with a documented `type` | objective | warn | same |
-| [M4](#m1-to-m4-mcpjson) | `mcp-required` | every server has `command` (stdio) or `url` | objective | warn | same |
+| [R1e](#r1a-to-r1e-size) | `file-chars` | characters per file Claude Code loads on demand | objective | error (40,000 characters) | same |
+| [R2](#r2-shape) | `shape` | required headings and file shape | objective, needs config | error | same |
+| [R3a](#r3a-test-names) | `test-names` | a backticked test name is defined | objective match, heuristic token filter | off | error |
+| [R3b](#r3b-path-references) | `path-refs` | a backticked path exists | heuristic | off | error |
+| [R3c](#r3c-spec-references) | `spec-refs` | a `§N` reference matches a spec heading | objective, needs config | error | same |
+| [R4a](#r4a-dated-references) | `dated-refs` | dates and issue numbers | heuristic | off | error |
+| [R5a](#r5a-duplicates) | `ancestor-duplicates` | lines a file repeats from an ancestor file | objective match, heuristic intent | error (same-name pairs) | error (any pair) |
+| [C1](#c1-claudemd) | `claude-md` | `CLAUDE.md` only imports `AGENTS.md` | convention | off | error |
+| [S1](#s1-to-s14-skillmd) | `skill-yaml` | `SKILL.md` frontmatter is valid YAML and a mapping | objective | error | same |
+| [S2](#s1-to-s14-skillmd) | `skill-lines` | `SKILL.md` has fewer than 500 lines | objective guidance (`preset:strict` / `agentskills`) | off | error |
+| [S3](#s1-to-s14-skillmd) | `skill-listing-chars` | `description` plus `when_to_use` fit `max_chars` (1536) | objective | error | same |
+| [S4](#s1-to-s14-skillmd) | `skill-metadata-map` | `metadata` is a map | objective | error | same |
+| [S5](#s1-to-s14-skillmd) | `skill-frontmatter` | `SKILL.md` has frontmatter | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S6](#s1-to-s14-skillmd) | `skill-name-length` | `name` is 1 to 64 characters | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S7](#s1-to-s14-skillmd) | `skill-name-chars` | `name` characters | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S8](#s1-to-s14-skillmd) | `skill-name-dir` | `name` equals the directory name | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S9](#s1-to-s14-skillmd) | `skill-description` | `description` is 1 to 1024 characters | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S10](#s1-to-s14-skillmd) | `skill-compatibility` | `compatibility` is 1 to 500 characters | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S11](#s1-to-s14-skillmd) | `skill-keys` | only the specification's six frontmatter keys | objective, for upload (`preset:agentskills`: error) | off | off |
+| [S12](#s1-to-s14-skillmd) | `skill-name-refused` | no character Claude Code refuses in `name` or the directory name | objective | error | same |
+| [S13](#s1-to-s14-skillmd) | `skill-compaction-tokens` | the body fits the tokens Claude Code keeps after compaction (`max_tokens`, 5000) | estimate | off | error |
+| [S14](#s1-to-s14-skillmd) | `skill-links` | a relative Markdown link points to a tracked file or directory | objective | error | same |
+| [P1](#p1-to-p5-rule-files) | `rule-yaml` | a rule file's frontmatter is valid YAML | objective | error | same |
+| [P2](#p1-to-p5-rule-files) | `rule-paths-type` | `paths` is a glob or a list of globs | objective | error | same |
+| [P3](#p1-to-p5-rule-files) | `rule-paths-match` | every `paths` pattern matches a tracked file | objective | error | same |
+| [P4](#p1-to-p5-rule-files) | `rule-paths-key` | no key that looks like a misspelt `paths` | objective match, inferred intent | error | same |
+| [P5](#p1-to-p5-rule-files) | `rule-paths-item` | every item of the `paths` list is a string | objective | error | same |
+| [H1](#h1-to-h9-hooks) | `settings-json` | a settings file is valid JSON and an object | objective | error | same |
+| [H2](#h1-to-h9-hooks) | `hooks-event` | hook event names are documented ones | objective | error | same |
+| [H3](#h1-to-h9-hooks) | `hooks-shape` | `hooks`, event lists, matcher groups and handler lists have the documented shape | objective | error | same |
+| [H4](#h1-to-h9-hooks) | `hooks-type` | every hook handler has a documented `type` | objective | error | same |
+| [H5](#h1-to-h9-hooks) | `hooks-required` | every hook handler has its type's required fields | objective | error | same |
+| [H6](#h1-to-h9-hooks) | `hooks-empty-command` | a command hook's `command` is not empty | objective | error | same |
+| [H7](#h1-to-h9-hooks) | `hooks-command-path` | a script a hook command runs from the project directory exists | objective | error | same |
+| [H8](#h1-to-h9-hooks) | `hooks-command-exec` | a script a hook command runs directly has execute permission | objective | error | same |
+| [H9](#h1-to-h9-hooks) | `settings-misplaced-key` | a settings file has no top-level key that belongs somewhere else | objective | error | same |
+| [A1](#a1-to-a7-subagent-files) | `agent-yaml` | a subagent file's frontmatter is valid YAML and a mapping | objective | error | same |
+| [A2](#a1-to-a7-subagent-files) | `agent-frontmatter` | a subagent file has frontmatter | objective, `ignore` for files that are not subagents | error | same |
+| [A3](#a1-to-a7-subagent-files) | `agent-name` | a subagent file has a `name` | objective | error | same |
+| [A4](#a1-to-a7-subagent-files) | `agent-description` | a subagent file has a `description` | objective | error | same |
+| [A5](#a1-to-a7-subagent-files) | `agent-duplicate-name` | no two subagent files in one agents directory share a `name` | objective | error | same |
+| [A6](#a1-to-a7-subagent-files) | `agent-tools` | every entry of a subagent file's `tools` names a tool Claude Code knows | objective | error | same |
+| [A7](#a1-to-a7-subagent-files) | `agent-disallowed-tools` | every entry of a subagent file's `disallowedTools` names a tool Claude Code knows | objective | error | same |
+| [M1](#m1-to-m4-mcpjson) | `mcp-json` | `.mcp.json` is valid JSON and an object | objective | error | same |
+| [M2](#m1-to-m4-mcpjson) | `mcp-servers` | servers sit under an `mcpServers` object | objective | error | same |
+| [M3](#m1-to-m4-mcpjson) | `mcp-type` | every server entry is an object with a documented `type` | objective | error | same |
+| [M4](#m1-to-m4-mcpjson) | `mcp-required` | every server has `command` (stdio) or `url` | objective | error | same |
+| [D1](#d1-to-d4-reference-docs) | `doc-bytes` | reference doc bytes (`max_bytes`, 45,000) | objective | error | same |
+| [D2](#d1-to-d4-reference-docs) | `doc-lines` | reference doc lines (`max_lines`, 800) | objective | error | same |
+| [D3](#d1-to-d4-reference-docs) | `doc-line-chars` | reference doc line length (`max_chars`, 1,500) | objective | error | same |
+| [D4](#d1-to-d4-reference-docs) | `doc-links` | relative Markdown links target tracked files or dirs | objective | error | same |
+| [X1](#x1-to-x4-codex-config) | `codex-toml` | `.codex/config.toml` is valid TOML | objective | error | same |
+| [X2](#x1-to-x4-codex-config) | `codex-project-doc` | `project_doc_max_bytes` and fallback names types | objective | error | same |
+| [X3](#x1-to-x4-codex-config) | `codex-mcp-servers` | each `mcp_servers` entry has `command` or `url` | objective | error | same |
+| [X4](#x1-to-x4-codex-config) | `codex-skills` | `[skills]` config entries have valid shape | objective | error | same |
+| [G1](#g1-to-g5-antigravity) | `agy-hooks-json` | `hooks.json` is valid JSON and an object | objective | error | same |
+| [G2](#g1-to-g5-antigravity) | `agy-hooks-events` | hook entries use documented events and `enabled` | objective | error | same |
+| [G3](#g1-to-g5-antigravity) | `agy-hooks-handlers` | hook handlers match event shape and set `command` or `prompt` | objective | error | same |
+| [G4](#g1-to-g5-antigravity) | `agy-mcp-json` | `mcp_config.json` has an `mcpServers` object | objective | error | same |
+| [G5](#g1-to-g5-antigravity) | `agy-mcp-servers` | each `mcpServers` entry sets `command`, `url`, or `serverUrl` | objective | error | same |
 | [allowlist](#allowlist) | — | exceptions are current and still needed | objective | as the entry's rule | same |
 | [disable](#disable) | — | per-line directives are well formed and still needed | objective | error | error |
 
@@ -113,14 +124,18 @@ a 1M context, 200,000 on Claude Opus 4.6 and Sonnet 4.6), with a note telling Cl
 with the Read tool, and warns at startup about large files (same page, "Claude ignores the end of my
 subdirectory CLAUDE.md", read 2026-11-06).
 
-Default: `AGENTS.md` files on one path that total over 32768 bytes are an error (R1c, reported on the
-file where the total first exceeds the limit); `AGENTS.md` and `CLAUDE.md` over 200 lines are a warning
-(R1b); a file Claude Code loads on demand over 40,000 characters is a warning (R1e). All three are
-limits an agent's documentation states; R1c drops text, R1b is guidance, and R1e's limit depends on
-the session's context window, so the smallest one is the default and R1e is a warning. Per-file byte limits (R1a `limits`) and a per-line character limit (R1d `max_chars`) are yours
-to add. Each id has its own level, so an allowlist entry for the 200-line warning does not hide the
-32 KiB error on the same file. Lines are counted, and every rule's line numbers given, by LF, CRLF and a lone
-CR only, as `grep -n` counts them; form feed and U+2028 do not end a line.
+Default: `AGENTS.override.md` and `AGENTS.md` files on one path (with same-directory `AGENTS.override.md`
+shadowing `AGENTS.md`) that total over 32,768 bytes—or the repository's `.codex/config.toml`
+`project_doc_max_bytes` when set via `codex_config = true`—are an error (R1c, reported on the
+file where the total first exceeds the limit); `.agents/rules/*.md` over 24,000 bytes are an error
+(R1a); a file Claude Code loads on demand over 40,000 characters is an error (R1e).
+`GEMINI.md` over 24,000 bytes (`R1a`) and `AGENTS.md`/`CLAUDE.md` over 200 lines (`R1b`) are `off` by
+default and `error` in `preset:strict`: Gemini CLI shares the `GEMINI.md` filename, and Claude Code's
+200-line figure is guidance rather than a silent truncation. Per-line character limits (`R1d` `max_chars`)
+and custom `R1a`/`R1b` entries are yours to add. Each id has its
+own level, so an allowlist entry for the 200-line limit does not hide the 32 KiB limit on the same
+file. Lines are counted, and every rule's line numbers given, by LF, CRLF and a lone CR only, as
+`grep -n` counts them; form feed and U+2028 do not end a line.
 
 R1e, the files and the count:
 
@@ -162,13 +177,11 @@ R1e, the files and the count:
   `AGENTS.md` and `CLAUDE.md` only, not `CLAUDE.local.md` or rules files.
 
 Blind spot: R1e covers only the files above. A root `CLAUDE.md` under 200 lines with long or non-ASCII
-lines passes, and the 32 KiB path limit covers only `AGENTS.md`; a byte or character limit for other
+lines passes, and R1c reads `project_doc_max_bytes` from `.codex/config.toml` when present, whereas custom
+`project_doc_fallback_filenames` are not modeled by default; a byte or character limit for other
 files is yours to add with R1a or R1e.
 
-Measured: objective, so no false-positive rate. With no config, 22 public repositories gave 16 errors
-in 6 repositories (all combined sizes over 32 KiB; 2 single files were over on their own) and 20
-warnings (files over 200 lines). A per-file 32 KiB check would have found 3 files in 2 repositories.
-R1e: on the same sample (2026-11-06) the default checks 42 files and the largest is 13,370 characters, so it reports none; the two globs added in 0.9.0 find 7 rules files in 2 repositories, and no other rule reports anything on them.
+Measured: on the 22-repository sample (2026-11-03), `0.5.0` found 16 R1c errors in 6 repositories (all paths over 32 KiB; 2 single files over on their own) and 20 R1b findings. R1e (2026-11-06): 42 files checked, largest 13,370 characters, 0 findings. On a 20-repository public Codex sample (2026-12-07), `R1c` caught 4 real `AGENTS.override.md` overflows in one 22-file monorepo and avoided a false positive on one repo that raised `project_doc_max_bytes = 98304` in `.codex/config.toml` (co-located `AGENTS.override.md` shadowed `AGENTS.md` cleanly in 4 repos). On a 30-repository `.agents/`/`GEMINI.md` sample (2026-12-07), `R1a` caught 2 `.agents/rules/*.md` files over 24,000 bytes (61 KB and 26 KB) in one repo, while moving `GEMINI.md` to `preset:strict` avoided flagging a non-Antigravity 43 KB `GEMINI.md` by default.
 
 ## R2 shape
 
@@ -184,10 +197,10 @@ Measured: not measured; nothing to check with no config.
 Why: a test named as a guard ("keep `test_login_redirects` green") that no longer exists sends the agent
 looking for it, and the guard the line promises is gone.
 
-Default: on at `warn`, for Go (`func TestX(` in `*_test.go`) and Python (`def test_x(` in `test_*.py`,
-`*_test.py`). A language with no tracked test file is skipped.
+Default: `off` in `preset:default`, `error` in `preset:strict`, for Go (`func TestX(` in `*_test.go`) and Python (`def test_x(` in `test_*.py`,
+`*_test.py`). A language with no tracked test file is skipped. The Go name regex requires an uppercase second letter (`Test[A-Z][A-Za-z0-9_]*`) so naming prefixes such as `Test_` are ignored.
 
-Measured: objective, so no false-positive rate. 0 findings on 22 public repositories.
+Measured: 0 findings on the 22-repository sample (2026-11-03). However, on a 30-repository `.agents/`/`GEMINI.md` sample (2026-12-07), all 5 `R3a` findings in 2 repositories were false positives (backticked snake_case YAML config keys like `test_flags` and naming conventions like `Test_`), so `R3a` moved from `preset:default` to `preset:strict` (`0` FPs in default).
 
 ## R3b path references
 
@@ -206,58 +219,45 @@ output and negated examples ("not `src/__tests__/`").
 Why: `§3.2` in an instruction file stops pointing anywhere once the spec is renumbered.
 
 Default: on, but `specs` is empty, so it checks nothing until a repository maps instruction files to
-their spec document.
+their spec document. `spec` may be a single tracked file path or a glob pattern (for example
+`docs/{1}/*.md`) when a specification is split across multiple files; matched tracked files are
+searched together for numbered headings.
 
 Measured: not measured; nothing to check with no config.
 
-## R4a and R4b rot
+## R4a dated references
 
-Why: dates, issue numbers and words like "currently" or "recently" describe history. The file should
-state the rule that holds now; history belongs in the changelog or the commit, where it cannot go stale
-in front of an agent.
+Why: dates and issue numbers describe a moment. The file should state the rule that holds now; history
+belongs in the changelog or the commit, where it cannot go stale in front of an agent.
 
-Default: off. Dates and issue numbers (R4a) are also used as citations, and narrative words (R4b) have
-ordinary meanings ("used to produce"). `preset:strict` turns both on at `warn`.
+Default: off. Dates and issue numbers are also used as citations. `preset:strict` turns it on at `error`.
+A date inside a path, file name or date-prefixed slug is treated as a name (`ignore_token_patterns`).
 
-Measured (tuning sample, 0.4.0): 16 of 19 false positives, 84% (Wilson 95%: 62.4% to 94.5%); 1
-undecidable. Most false positives were issue numbers cited as the source of a rule ("(#1234)"); the true
-problems described change history ("PR #1234 moved ...").
+Measured (tuning sample, 0.4.0, R4a and the removed R4b counted together): 16 of 19 false positives, 84%
+(Wilson 95%: 62.4% to 94.5%); 1 undecidable. Most false positives were issue numbers cited as the source
+of a rule ("(#1234)"); the true problems described change history ("PR #1234 moved ...").
 
-## R5a and R5b duplicates
+R4b (`narrative-words`) was removed in 0.12.0; see [ADR 0010](adr/0010-remove-r4b-narrative-words.md).
+
+## R5a duplicates
 
 Why: an agent that loads a file and its ancestor reads a duplicated line twice, and the two copies drift
-apart (one gets edited, the other does not).
+apart (one gets edited, the other does not). `R5b` (`sibling-duplicates`) and `R6` (`constants`) were
+removed in 0.15.0 (docs/adr/0011).
 
-Default: R5a on at `warn`, only for a file and a same-name file in an ancestor directory (`AGENTS.md`
-and `sub/AGENTS.md`), the pair one agent loads together (`[shared.duplicates] ancestor_pairs =
+Default: R5a on at `error`, only for a file and a same-name file in an ancestor directory (`AGENTS.md`
+and `sub/AGENTS.md`, the pair one agent loads together (`[shared.duplicates] ancestor_pairs =
 "same-name"`). Lines must be at least 40 characters and identical after collapsing whitespace and
-dropping list markers; headings are skipped. `preset:strict` also compares different names and files in
-one directory (`ancestor_pairs = "any"`) and turns on R5b, sibling files, at `warn`.
+dropping list markers; headings are skipped. `preset:strict` sets `ancestor_pairs = "any"`.
 
 Measured, default pairs (held-out sample): 0 of 13 false positives (Wilson 95%: 0% to 22.8%), from two
 repositories; one false positive would have failed the 30% bar. Known false-positive class: in the
 tuning sample, all 54 same-name findings came from one repository and were deliberate copies
-(translations under `docs/<language>/`, `examples/`). Such a repository turns R5a and R5b off for those
-paths with `[[overrides]]` (`paths = ["docs/**", "examples/**"]`, `rules = { R5a = "off", R5b = "off" }`).
-An override silences the findings on the files it matches: with `preset:strict`, R5b still reports the
-original outside those paths, since its finding is on that file. To leave copies out of the comparison
+(translations under `docs/<language>/`, `examples/`). Such a repository turns R5a off for those
+paths with `[[overrides]]` (`paths = ["docs/**", "examples/**"]`, `rules = { R5a = "off" }`).
+An override silences the findings on the files it matches. To leave copies out of the comparison
 altogether, list them in `[shared.duplicates] exclude` (globs, default none): an excluded file is
-neither reported nor used as the ancestor text, so the original is not reported either.
-
-Measured, strict pairs (tuning sample, 0.4.0): 20 of 20 false positives. 11 of them were a file compared
-with its own symlink, fixed in 0.5.0; the other 9 were translations, templates and examples, 9 of 9
-(Wilson 95%: 70.1% to 100%).
-
-## R6 copied constants
-
-Why: a value copied from code (a limit, a timeout, a retry count) drifts silently when the code changes;
-a pointer to the code does not.
-
-Default: off. Findings are always warnings, at any level: they are candidates, not proof.
-
-Measured (tuning sample, 0.4.0): 13 of 17 false positives, 76% (Wilson 95%: 52.7% to 90.4%); 0
-undecidable. Most false positives were how to set an environment variable (`NAME=1`) and performance
-targets.
+neither compared nor reported, so the original is not reported either.
 
 ## C1 CLAUDE.md
 
@@ -274,17 +274,15 @@ did not recognize as the import. 0.5.0 with `preset:strict` reports 26 of them.
 ## allowlist
 
 Why: a debt exception without an end date becomes permanent without anyone deciding so. Every allowlist
-entry has a reason and an expiry date at most `max_days` (90) ahead; an expired entry, or one that no
-longer suppresses anything, fails. "Fails" means at the level of the entry's rule on that file: an
-entry for a rule at `error` is an error, an entry for a rule at `warn` (or `off`, or for R6, which
-only warns) is a warning, so listing a warning's known findings never turns that warning into a
-failed run. A path that is meant to differ for good goes in `[[overrides]]`
-instead, with a required reason; each glob of an override that matches no analyzed file is
-a warning on the config file that wrote it (an inherited one is removed with `unset`), so a stale
-override shows up without failing CI unless `--warn-as-error` is given.
+entry has a reason and an expiry date at most `max_days` (90) ahead; an expired entry, a miscounted
+entry, or one that no longer suppresses anything fails at `error` (exit 1), even when the entry's
+rule is `off` or the path is not an analyzed file (docs/adr/0011). A path that is meant to differ
+for good goes in `[[overrides]]` instead, with a required reason; each glob of an override that matches
+no analyzed file is an `error` finding (rule `allowlist`) on the config file that wrote it (an
+inherited one is removed with `unset`), so stale overrides are caught without hiding behind warnings.
 
-Default: on, from your config only; with no entries it reports nothing. Entries warn `warn_days` (14)
-before they expire, so run CI on a weekly schedule.
+Default: on, from your config only; with no entries it reports nothing. Run CI on a weekly schedule
+so expired entries are caught promptly.
 
 Fix (safe, entries written in the config file the run loads): lower `count` to n; remove an entry
 whose file no longer violates its rule. No fix for n > `count`, an expired entry, or an entry for a
@@ -299,7 +297,7 @@ reason or one that no longer applies is as bad as an allowlist entry without the
 `<!-- agentfile-lint-disable-next-line R5a -- reason -->` on a line of its own drops the named rules'
 findings on the next line (docs/design.md, Per-line directives). A malformed directive (no id, no
 reason, an unknown id or a whole-file rule: `R1a`, `R1b`, `R1c`, `R1e`, `C1`) is an error; a named rule with no
-finding on the next line is a warning.
+finding on the next line is an `error`.
 
 Default: on; with no directives it reports nothing. No level or override changes it.
 
@@ -325,7 +323,7 @@ it protects, and the default preset turns on the ids for Claude Code:
 | Id | Reader (on in) | Finding | Source |
 |---|---|---|---|
 | S1 | both (default) | the frontmatter is not valid YAML (reported at the parse error's line), has no closing `---`, or is not a mapping | Claude Code: "If the YAML between the markers doesn't parse, the skill still loads with no fields set"; specification: "must contain YAML frontmatter" |
-| S2 | both (default) | the file has 500 lines or more (whole file, counted like R1b) | both: "Keep `SKILL.md` under 500 lines" |
+| S2 | both (`preset:strict` / `agentskills`) | the file has 500 lines or more (whole file, counted like R1b) | both: "Keep `SKILL.md` under 500 lines" |
 | S3 | Claude Code (default) | `description` and `when_to_use` together are more than `max_chars` (default 1536) characters | Claude Code: "the combined `description` and `when_to_use` text is truncated at 1,536 characters in the skill listing" |
 | S4 | Claude Code (default) | `metadata` is present and not a map | Claude Code: "drops a value that isn't a map" |
 | S5 | upload (`preset:agentskills`) | no frontmatter: the first line is not `---` | specification: "must contain YAML frontmatter" |
@@ -341,10 +339,10 @@ it protects, and the default preset turns on the ids for Claude Code:
 
 | S14 | both (default) | an inline Markdown link in the body whose relative target is not a tracked file or directory | specification, "File references": "When referencing other files in your skill, use relative paths from the skill root"; the link is how a skill sends the agent to its reference files |
 
-Default: S1 to S4, S12 and S14 at `warn`, S5 to S11 `off` (Claude Code accepts what they report), S13
-`off` (an estimate; `preset:strict` sets it to `warn`). A
+Default: S1, S3, S4, S12 and S14 at `error`; S2 (`off` by default) is `error` in both `preset:strict` and `preset:agentskills`; S5 to S11 `off` (Claude Code accepts what they report; `preset:agentskills` sets S2 and S5 to S11 to `error`); S13
+`off` (an estimate; `preset:strict` sets it to `error`). A
 repository that uploads its skills to claude.ai or the Skills API adds
-`extends = ["preset:agentskills"]`, which sets S5 to S11 to `warn` and combines with `preset:strict`
+`extends = ["preset:agentskills"]`, which combines with `preset:strict`
 in either order; a single id can also be turned on with its level or a raising override, and an id
 for a reader you do not write for can be turned off. `[discover] skill_globs = []` stops discovering
 `SKILL.md` files.
@@ -500,7 +498,7 @@ rules run on these files.
 | Id | Finding | Source | What Claude Code does (`claude doctor`, 2.1.318) |
 |---|---|---|---|
 | H1 | the file is not valid JSON (reported at the error's line), or its top-level value is not an object | settings, "Fix a broken settings file": "invalid JSON" is a Settings Error | does not apply the file ("Invalid or malformed JSON") |
-| H2 | a key of `hooks` is not a documented event name (names are case-sensitive) | [hooks reference](https://code.claude.com/docs/en/hooks), "Hook lifecycle": 33 events | ignores that event's hooks ("Unknown hook event … was ignored") |
+| H2 | a key of `hooks` is not a documented event name (names are case-sensitive) | [hooks reference](https://code.claude.com/docs/en/hooks), "Hook lifecycle": 34 events | ignores that event's hooks ("Unknown hook event … was ignored") |
 | H3 | `hooks` is not an object; an event's value is not an array; a matcher group is not an object, has no `hooks` array, or has a `matcher` that is not a string; a handler is not an object | settings reference, `hooks`: "object keyed by hook event; each value is an array of `{ "matcher", "hooks" }` groups" | ignores that level |
 | H4 | a handler has no `type`, or one other than `command`, `http`, `mcp_tool`, `prompt`, `agent` | hooks reference, "Common fields": `type` required | ignores the handler |
 | H5 | a handler lacks a field its type marks required, or has it as a non-string: `command` (command), `url` (http), `server` and `tool` (mcp_tool), `prompt` (prompt, agent) | hooks reference, "Hook handler fields" tables | ignores the handler |
@@ -576,7 +574,7 @@ Readings:
 Per-line directives cannot name H ids (JSON has no comments); use an allowlist entry or an override.
 
 Keeping current: the event names (H2), handler types (H4) and required fields (H5) are those of the
-hooks reference as read on 2026-11-06 (Claude Code 2.1.318), and Claude Code adds events in minor releases. They
+hooks reference as re-read on 2026-12-06 (originally 2026-11-06, Claude Code 2.1.318), and Claude Code adds events in minor releases. They
 are re-read before every minor release of this tool (docs/versioning.md), and a finding on a name the
 current hooks reference documents is a bug fixed in a patch release.
 
@@ -645,7 +643,7 @@ Readings:
   not a string or a list, or a list item that is not a string (`null`, `true`: no tools in a
   `claude --agent` session, not measured as a delegated subagent). One finding names every unknown entry of the file.
 - A6's names are `[shared.agents] tools`: the
-  [tools reference](https://code.claude.com/docs/en/tools-reference) (read 2026-11-14) plus `Task`,
+  [tools reference](https://code.claude.com/docs/en/tools-reference) (re-read 2026-12-06; originally 2026-11-14) plus `Task`,
   `DesignSync` and `ReadMcpResourceDirTool`, which 2.1.325 accepts; a repository adds its own names
   with `extend_tools`, which keeps the shipped list and its updates. A tool of the reference that a
   subagent cannot get (the page lists them) still counts as known. Keeping current: the list is
@@ -703,9 +701,67 @@ Measured: objective, so no false-positive rate. On the 22-repository sample (202
 glob finds 2 root `.mcp.json` files, both valid, with M findings in none; a third `.mcp.json` in the
 sample sits in a plugin directory, in the plugin format, and is not matched.
 
+## D1 to D4 reference docs
+
+Why: repositories often store reference documents (such as module specs or API guides) outside
+`AGENTS.md` so coding agents load them on demand. When one grows past an editor or read tool's single-read
+budget (for example a ~46 KiB / 800-line read limit or a 2,000-character line truncation), agents either
+need multiple paged reads or miss the tail of a long bullet line, and broken relative links send them to
+nonexistent files.
+
+Files: `[discover] docs_globs`, empty (`[]`) by default so repositories opt in (`extend_docs_globs`
+adds paths across `extends`). Only the D rules run on files discovered only through `docs_globs`. Each
+size rule (`D1`–`D3`) also accepts optional per-glob `limits` tables (first matching glob wins).
+
+| Id | Alias | Checks | Default limit | Finding line |
+|---|---|---|---|---|
+| D1 | `doc-bytes` | UTF-8 bytes per file (`max_bytes`, `limits`) | `45000` | `0` |
+| D2 | `doc-lines` | lines per file (`max_lines`, `limits`) | `800` | `0` |
+| D3 | `doc-line-chars` | characters per line (`max_chars`, `limits`) | `1500` | `lineno` |
+| D4 | `doc-links` | relative Markdown links target tracked files or dirs | — | `lineno` |
+
+Default level: `error` in `preset:default`.
+
+Measured: verified against real split specs and high-frequency convention guides (0 false positives once split below limits and links resolve).
+
+## X1 to X4 Codex config
+
+Why: Codex silently fails to load bootstrap configuration or skips invalid MCP/skill entries when `.codex/config.toml` has syntax errors or wrong field types. Verified against `codex-cli 0.167.0` (`codex mcp list --json` / `codex doctor`): `codex` rejects invalid TOML, non-integer `project_doc_max_bytes`, `mcp_servers` without `command`/`url`, non-string `args`, non-table `env`, non-bool `skills.bundled.enabled`, and `[[skills.config]]` entries missing boolean `enabled` (unknown top-level keys and missing `skills.config[].path` exit 0 in `codex 0.167.0`).
+
+Files: `[discover] codex_globs` (default `**/.codex/config.toml`). Only X rules run on these files.
+
+| Id | Alias | Checks |
+|---|---|---|
+| X1 | `codex-toml` | valid TOML |
+| X2 | `codex-project-doc` | `project_doc_max_bytes` (positive int) and `project_doc_fallback_filenames` (list of non-empty strings) |
+| X3 | `codex-mcp-servers` | each `mcp_servers.<name>` table sets non-empty `command` or `url`, plus valid `args`/`env` types |
+| X4 | `codex-skills` | `skills.bundled.enabled` (bool) and `skills.config` entries (required bool `enabled`, optional string `path`) |
+
+Measured (2026-12-07): 20 public Codex repositories (`.codex/config.toml` / `AGENTS.override.md`): 0 findings (0 false positives) on `X1`–`X4` across 10 parsed `.codex/config.toml` files.
+
+## G1 to G5 Antigravity
+
+Why: Antigravity's plugin and hook loaders skip an entire `hooks.json` or MCP server on malformed JSON, wrong handler shape (flat vs matcher-grouped), unsupported hook `type`, or missing handler/server fields (`agy 1.5.25` `agy plugin validate --strict --json`, which shows `"type": "prompt"` IS supported and requires `'prompt'`, while `"type": "http"` causes the whole file to be skipped—even though older docs omit prompt support).
+
+Files: `[discover] agy_hooks_globs` (`**/.agents/hooks.json`, `**/.agent/hooks.json`) and
+`agy_mcp_globs` (`**/.agents/mcp_config.json`, `**/.agents/plugins/*/mcp_config.json`). Antigravity
+rule files (`**/.agents/rules/*.md`) are capped at `24,000` bytes under `R1a` in `preset:default`, and
+`GEMINI.md` at `24,000` bytes in `preset:strict`.
+
+| Id | Alias | Checks |
+|---|---|---|
+| G1 | `agy-hooks-json` | `hooks.json` is valid JSON and an object |
+| G2 | `agy-hooks-events` | entries use documented events (`SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `Stop`) and bool `enabled` |
+| G3 | `agy-hooks-handlers` | handlers match flat vs grouped structure and `type` (`"command"` requires `command`; `"prompt"` requires `prompt`) |
+| G4 | `agy-mcp-json` | `mcp_config.json` is valid JSON with an `mcpServers` object |
+| G5 | `agy-mcp-servers` | each `mcpServers.<name>` sets `command`, `url`, or `serverUrl`, plus valid `args`/`env` |
+
+Measured (2026-12-07): 30 public `.agents/`/`GEMINI.md` repositories: 8 `.agents/hooks.json` files (7 clean, 1 with 3 real `G3` errors where flat events wrapped `hooks: [...]`, confirmed identical 3 errors by `agy 1.5.25 plugin validate`); 7 `mcp_config.json` files (0 findings, 0 false positives).
+
 ## Rule ids for other files
 
 Rules for other file types get an id prefix per family, so ids stay unique as checks are added: `S` for
-`SKILL.md`, `H` for hooks in settings files, `M` for `.mcp.json`, `A` for subagent files and `P` for
-the `paths` frontmatter of rule files (above). `R` and `C` stay with
-instruction files, and `E` is reserved for input errors such as `E0`.
+`SKILL.md`, `H` for Claude Code hooks, `M` for `.mcp.json`, `A` for subagent files, `P` for
+`.claude/rules/` frontmatter, `D` for reference documents, `X` for Codex configs and `G` for
+Antigravity hooks/MCP configs. `R` and `C` stay with instruction files, and `E` is reserved for input
+errors such as `E0`.

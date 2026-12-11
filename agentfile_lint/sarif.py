@@ -52,7 +52,7 @@ def _result(f: Finding) -> dict:
         location["region"] = {"startLine": f.line}
     result = {
         "ruleId": f.rule,
-        "level": f.severity,  # `error` or `warning`, both SARIF levels
+        "level": f.severity,  # `error`, SARIF level
         "message": {"text": f.message},
         "locations": [{"physicalLocation": location}],
     }

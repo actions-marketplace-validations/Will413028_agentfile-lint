@@ -24,7 +24,7 @@ def on(path, lines):
 
 class SymlinkAliasTest(unittest.TestCase):
     def test_claude_md_symlink_to_agents_md_is_not_checked_again(self):
-        _, lines = lint({"AGENTS.md": LONG}, {"CLAUDE.md": "AGENTS.md"}, '[rules.C1]\nlevel = "error"\n')
+        _, lines = lint({"AGENTS.md": LONG}, {"CLAUDE.md": "AGENTS.md"}, '[rules.R1b]\nlevel = "error"\n[rules.C1]\nlevel = "error"\n')
         self.assertEqual(on("CLAUDE.md", lines), [])                       # no R1b, R5a or C1 on the alias
         self.assertEqual(len([x for x in on("AGENTS.md", lines) if ": R1b: " in x]), 1)  # target still checked once (its line count)
 
@@ -35,7 +35,7 @@ class SymlinkAliasTest(unittest.TestCase):
 
     def test_symlinks_in_other_directories_are_separate_load_locations(self):
         files = {"docs/shared.md": LONG}
-        _, lines = lint(files, {"z/AGENTS.md": "../docs/shared.md", "a/b/AGENTS.md": "../../docs/shared.md"})
+        _, lines = lint(files, {"z/AGENTS.md": "../docs/shared.md", "a/b/AGENTS.md": "../../docs/shared.md"}, '[rules.R1b]\nlevel = "error"\n')
         self.assertTrue([x for x in on("z/AGENTS.md", lines) if ": R1b: " in x])
         self.assertTrue([x for x in on("a/b/AGENTS.md", lines) if ": R1b: " in x])
 
@@ -63,7 +63,7 @@ class SymlinkAliasTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp)
         outside = tmp / "shared.md"
         outside.write_text(LONG, encoding="utf-8")
-        _, lines = lint({}, {"AGENTS.md": str(outside)})
+        _, lines = lint({}, {"AGENTS.md": str(outside)}, '[rules.R1b]\nlevel = "error"\n')
         self.assertEqual(len([x for x in on("AGENTS.md", lines) if ": R1b: " in x]), 1)
 
     def test_dangling_symlink_is_skipped(self):
@@ -84,8 +84,8 @@ class SymlinkAliasTest(unittest.TestCase):
     def test_allowlist_entry_for_an_alias_is_no_longer_needed(self):
         entry = '[[allowlist.entries]]\nrule = "R1b"\npath = "CLAUDE.md"\ncount = 1\nreason = "split later"\nexpires = 2026-06-30\n'
         rc, lines = lint({"AGENTS.md": LONG}, {"CLAUDE.md": "AGENTS.md"}, entry)
-        self.assertEqual(rc, 0)  # R1b is a warning, so its entry's note is one too
-        self.assertIn("warning: allowlist: entry for R1b is no longer needed (file is not an analyzed file)",
+        self.assertEqual(rc, 1)
+        self.assertIn("error: allowlist: entry for R1b is no longer needed (file is not an analyzed file)",
                       "\n".join(on("CLAUDE.md", lines)))
 
 

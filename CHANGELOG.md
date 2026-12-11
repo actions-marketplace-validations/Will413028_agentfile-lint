@@ -5,6 +5,93 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
+### Changed (breaking)
+
+- Soft line-count rules (`R1b` 200 lines on `AGENTS.md`/`CLAUDE.md`, `S2` 500 lines on `SKILL.md`), `R3a` (`test-names`), and `GEMINI.md` 24,000-byte limits under `R1a` are now `off` by default in `preset:default` and enabled at `error` in `preset:strict` (`S2` is also enabled in `preset:agentskills`; `R1a` in `preset:default` still checks `**/.agents/rules/*.md` at 24,000 bytes).
+- `R3a` Go test regex tightened from `Test[A-Z0-9_][A-Za-z0-9_]*` to `Test[A-Z][A-Za-z0-9_]*` so naming prefixes such as `Test_` are not matched.
+- `X4` (`codex-skills`) now requires boolean `enabled` on every `[[skills.config]]` entry and makes `path` optional (matching `codex-cli 0.167.0`).
+- `G3` (`agy-hooks-handlers`) now accepts `"prompt"` handlers (requiring non-empty `prompt`) alongside `"command"` handlers and rejects unsupported hook `type` values such as `"http"` (matching `agy 1.5.25` behavior).
+
+### Changed
+
+- `R1c` (`path-bytes`) default limit entry sets `codex_config = true`, reading a positive `project_doc_max_bytes` from `.codex/config.toml` when present instead of assuming 32,768 bytes.
+- Faster repository scans: `R3a` (`testnames.py`) scans instruction files first and skips test-file reads when no candidate test tokens appear, and `discover.py` caches exact/suffix glob filters.
+
+### Fixed
+
+- Corrected documentation in `README.md` (`D3` default 1,500 chars, `.claude/agents/` scope, and `X1`–`X4` scope) and `docs/rules.md` (`R1a`, `D1`–`D4`, `X1`–`X4`, `G1`–`G5`, and re-read dates).
+
+## [0.16.0] - 2026-12-07
+
+### Changed
+
+- `R1c` (`path-bytes`) limit entries now accept an ordered `globs` list (alongside `glob`), where earlier globs shadow later ones in the same directory; `preset:default` shares one 32 KiB Codex budget across `["**/AGENTS.override.md", "**/AGENTS.md"]`.
+
+## [0.15.0] - 2026-12-06
+
+### Changed (breaking)
+
+- **Error-only severity (docs/adr/0011)**: removed `"warn"` severity, `--warn-as-error`, `allowlist.warn_days`,
+  and `WARN_ONLY`. `LEVELS` now accepts only `"error"` and `"off"`; writing `level = "warn"` or `warn_days` fails
+  configuration with exit 2. All enabled rules in `preset:default`, `preset:strict`, and `preset:agentskills`,
+  as well as allowlist problems, stale overrides, and unused directives, report as `error` and exit `1`.
+- Retired `R5b` (`sibling-duplicates`) and `R6` (`constants`) (docs/adr/0011): removed from presets and rule
+  registry; configs or directives naming them fail with exit 2 and a message to delete the entry.
+
+### Added
+
+- `D4` (`doc-links`): verify relative Markdown links in `docs_globs` files target tracked files or directories,
+  sharing the link checker with `S14`.
+- Per-glob `limits` support on `D1` (`max_bytes`), `D2` (`max_lines`), and `D3` (`max_chars`).
+- Multi-harness checks for Codex and Antigravity:
+  - Discovers `AGENTS.override.md` (32 KiB `R1c` path limit), `GEMINI.md`, and `**/.agents/rules/*.md` (24 KB
+    `R1a` per-file cap).
+  - `codex` family (`**/.codex/config.toml`): `X1` (`codex-toml`), `X2` (`codex-project-doc`),
+    `X3` (`codex-mcp-servers`), and `X4` (`codex-skills`).
+  - `agy_hooks` family (`**/.agents/hooks.json`, `**/.agent/hooks.json`): `G1` (`agy-hooks-json`),
+    `G2` (`agy-hooks-events`), and `G3` (`agy-hooks-handlers`).
+  - `agy_mcp` family (`**/.agents/mcp_config.json`, `**/.agents/plugins/*/mcp_config.json`):
+    `G4` (`agy-mcp-json`) and `G5` (`agy-mcp-servers`).
+
+## [0.14.0] - 2026-12-06
+
+### Added
+
+- `docs` file family (`[discover] docs_globs`, `extend_docs_globs`, both empty by default): repositories can
+  opt in reference documents (such as specs or guides read on demand) to agent read-budget checks without
+  running `AGENTS.md` instruction rules on them.
+- `D1` (`doc-bytes`, default `warn`, `max_bytes = 45000`), `D2` (`doc-lines`, default `warn`,
+  `max_lines = 800`), and `D3` (`doc-line-chars`, default `warn`, `max_chars = 1500`).
+
+## [0.13.0] - 2026-12-06
+
+### Added
+
+- R3c (`spec-refs`): `spec` in `[[rules.R3c.specs]]` now accepts glob patterns (`*`, `**`, `?`), aggregating numbered headings across all matching tracked files when a specification is split across multiple documents.
+
+## [0.12.0] - 2026-12-06
+
+### Changed
+
+- H2 knows the `PreSkillShellCommand` hook event; `[shared.agents] tools` adds `ListPlugins`, `ListSkills`,
+  `propose_skills`, `REPL`, `SearchPlugins`, `SearchSkills`, `SuggestPluginInstall` and `SuggestSkills`
+  (Claude Code docs read 2026-12-06).
+
+### Removed
+
+- R4b (`narrative-words`): a fixed word list cannot distinguish history from valid current rules. The
+  retired `R4`/`rot` error now names R4a only (docs/adr/0010).
+
+### Changed (breaking)
+
+- R4b and `narrative-words` are retired ids: a config table, override, allowlist entry or disable
+  directive that names them fails with a message to delete it, as do `narrative_level` and
+  `narrative_words` under `[rules.R4a]`. A disable directive that names R4b next to other rules is
+  rejected as a whole, so those rules stop being suppressed until R4b is deleted from it. `preset:strict`
+  no longer enables R4b.
+
 ## [0.11.0] - 2026-11-14
 
 ### Added

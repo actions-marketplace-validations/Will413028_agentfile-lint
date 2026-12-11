@@ -4,87 +4,82 @@ A linter for agent instruction files (`AGENTS.md`, `CLAUDE.md`) that a team runs
 repository: rules are data in one TOML file, debt exceptions expire while permanent path scopes live in
 the config with a required reason, and the runner is plain Python with nothing to install beyond
 it (PyYAML is vendored inside), so the git hook, CI and a vendored copy give the same answer. It
-checks `AGENTS.md`, `CLAUDE.md`, Claude Code's `.claude/rules/`, `SKILL.md` files, hooks settings and
-`.mcp.json`.
+checks `AGENTS.md` (and `AGENTS.override.md`), `CLAUDE.md`, `GEMINI.md`, `.agents/rules/`, `SKILL.md` files, `.claude/agents/` subagent files, Claude Code hooks/MCP settings, Codex `.codex/config.toml`, Antigravity hooks/MCP settings, and opt-in reference docs.
 
 ```sh
 uvx agentfile-lint        # in any git repository; no config needed
 ```
 
-With no config it runs only checks whose findings are facts. From a demo repository:
+With no config it runs only objective checks whose findings indicate truncated instructions, broken references, or configuration that an agent skips, and every active finding is an `error`. From a demo repository:
 
 ```text
 $ uvx agentfile-lint
-AGENTS.md: warning: R1b: file is 211 lines, limit 200
-AGENTS.md:9: warning: R3a: test `test_login_redirects` is not defined in any searched test file
+AGENTS.md:9: error: R3c: no heading §3 in docs/spec.md
 services/api/AGENTS.md: error: R1c: file and its ancestors (AGENTS.md) total 34618 bytes, limit 32768
-services/api/AGENTS.md:3: warning: R5a: line repeats AGENTS.md:8 ('Never edit generated files under `gen/`; change the schem...'); keep it in the ancestor only
+services/api/AGENTS.md:3: error: R5a: line repeats AGENTS.md:8 ('Never edit generated files under `gen/`; change the schem...'); keep it in the ancestor only
 $ echo $?
 1
 ```
 
-Codex stops reading `AGENTS.md` files on a path once they total 32 KiB (its default), so the total for
-`services/api/AGENTS.md` is an error; the others are warnings. `extends = ["preset:strict"]` in
-`.agentfile-lint.toml` adds the heuristic rules, which guess and are wrong more often (rates in
-[`docs/rules.md`](docs/rules.md)). Same repository:
+Every active rule exits `1` when violated (`error` and `off` are the only levels). `extends = ["preset:strict"]` in
+`.agentfile-lint.toml` adds line-count limits, test-name checks, and heuristic rules (`R1b`, `R3a`, `R3b`, `R4a`, `C1`, `S2`, `S13`, plus 24 KB `GEMINI.md` under `R1a`); rates are in [`docs/rules.md`](docs/rules.md). Same repository:
 
 ```text
 $ printf 'extends = ["preset:strict"]\n' > .agentfile-lint.toml
 $ uvx agentfile-lint
-AGENTS.md: warning: R1b: file is 211 lines, limit 200
-AGENTS.md:9: warning: R3a: test `test_login_redirects` is not defined in any searched test file
-CLAUDE.md: warning: C1: CLAUDE.md must contain only the line '@AGENTS.md'
+AGENTS.md: error: R1b: file is 211 lines, limit 200
+AGENTS.md:9: error: R3a: test `test_login_redirects` is not defined in any searched test file
+AGENTS.md:9: error: R3c: no heading §3 in docs/spec.md
+CLAUDE.md: error: C1: CLAUDE.md must contain only the line '@AGENTS.md'
 services/api/AGENTS.md: error: R1c: file and its ancestors (AGENTS.md) total 34618 bytes, limit 32768
-services/api/AGENTS.md:3: warning: R5a: line repeats AGENTS.md:8 ('Never edit generated files under `gen/`; change the schem...'); keep it in the ancestor only
-services/api/AGENTS.md:4: warning: R3b: path `src/legacy/router.py` not found from this file's directory, its ancestors, the repo root or base_dirs
-services/api/AGENTS.md:5: warning: R4b: narrative word 'currently'; describe the current rule, not its history
-services/api/AGENTS.md:5: warning: R6: possible copied constant '`MAX_RETRIES = 5`'; point to the code instead of repeating the value
+services/api/AGENTS.md:3: error: R5a: line repeats AGENTS.md:8 ('Never edit generated files under `gen/`; change the schem...'); keep it in the ancestor only
+services/api/AGENTS.md:4: error: R3b: path `src/legacy/router.py` not found from this file's directory, its ancestors, the repo root or base_dirs
 ```
 
 | Rule | Default | `preset:strict` | What it checks |
 |---|---|---|---|
-| `R1a` | error | error | bytes per file: your own limits by glob (none by default) |
-| `R1b` | warn | warn | lines per file: `AGENTS.md` or `CLAUDE.md` over 200 lines; your own limits by glob |
-| `R1c` | error | error | `AGENTS.md` files on one path over 32 KiB in total |
+| `R1a` | error | error | bytes per file: `.agents/rules/*.md` over 24,000 bytes (`GEMINI.md` in `preset:strict`); custom limits by glob |
+| `R1b` | off | error | lines per file: `AGENTS.md` or `CLAUDE.md` over 200 lines; custom limits by glob |
+| `R1c` | error | error | `AGENTS.md` and `AGENTS.override.md` files on one path over 32 KiB (or `.codex/config.toml` `project_doc_max_bytes`) in total |
 | `R1d` | off | off | characters per line (`max_chars`) |
-| `R1e` | warn | warn | characters per file Claude Code loads on demand (subdirectory `CLAUDE.md` and `CLAUDE.local.md`, `.claude/rules/`): over 40,000 |
-| `R2` | warn | warn | file shape: required section headings in order, optional title, one-line purpose, bullet-only sections (needs config) |
-| `R3a` | warn | warn | a test name in backticks is defined in a tracked test file |
-| `R3b` | off | warn | a path in backticks exists (heuristic) |
-| `R3c` | warn | warn | a `§N` reference matches a numbered heading in the mapped spec document (needs config) |
-| `R4a` | off | warn | dates and issue numbers (heuristic) |
-| `R4b` | off | warn | narrative words such as "currently" (heuristic) |
-| `R5a` | warn | warn | identical lines in a same-name file of an ancestor directory; strict: any file in an ancestor or the same directory |
-| `R5b` | off | warn | identical lines in sibling files |
-| `R6` | off | warn | candidates for constants copied from code (heuristic, always a warning) |
-| `C1` | off | warn | `CLAUDE.md` is only the line `@AGENTS.md` (`import-only`) or absent (`forbid`) |
-| `S1`–`S4`, `S12` | warn | warn | `SKILL.md` for Claude Code: frontmatter is valid YAML, under 500 lines, `description` plus `when_to_use` within `[rules.S3] max_chars` (1536), `metadata` is a map, no character Claude Code refuses in `name` or the directory name |
+| `R1e` | error | error | characters per file Claude Code loads on demand (subdirectory `CLAUDE.md` and `CLAUDE.local.md`, `.claude/rules/`): over 40,000 |
+| `R2` | error | error | file shape: required section headings in order, optional title, one-line purpose, bullet-only sections (needs config) |
+| `R3a` | off | error | a test name in backticks is defined in a tracked test file |
+| `R3b` | off | error | a path in backticks exists (heuristic) |
+| `R3c` | error | error | a `§N` reference matches a numbered heading in the mapped spec document (needs config) |
+| `R4a` | off | error | dates and issue numbers (heuristic) |
+| `R5a` | error | error | identical lines in a same-name file of an ancestor directory; strict: any file in an ancestor or the same directory |
+| `C1` | off | error | `CLAUDE.md` is only the line `@AGENTS.md` (`import-only`) or absent (`forbid`) |
+| `D1`–`D4` | error | error | opt-in reference docs (`docs_globs`): per-file bytes (`45,000` default), lines (`800` default), line length (`1,500` chars default), and valid relative Markdown links |
+| `S1`, `S3`–`S4`, `S12` | error | error | `SKILL.md` for Claude Code: frontmatter YAML, `description` + `when_to_use` within 1,536 chars, `metadata` is a map, refused characters |
+| `S2` | off | error | `SKILL.md` under 500 lines (`error` in `preset:strict` and `preset:agentskills`) |
 | `S5`–`S11` | off | off | `SKILL.md` for claude.ai upload and the Skills API (`preset:agentskills`, below): frontmatter present, `name` and `description` limits, `name` equals its directory, only the specification's six keys |
-| `S13` | off | warn | `SKILL.md` body within the 5,000 tokens Claude Code keeps of an invoked skill after compaction (estimated without a tokenizer) |
-| `S14` | warn | warn | a relative Markdown link in a `SKILL.md` body points to a tracked file or directory |
-| `P1`–`P5` | warn | warn | rule files in `.claude/rules/`: the frontmatter parses, `paths` is a glob or a list of globs, every pattern matches a tracked file, no look-alike key (`globs`) instead of `paths`, every list item is a string; each mistake silently loads the rule in every session or never |
-| `A1`–`A5` | warn | warn | subagent files in `.claude/agents/`: the frontmatter parses, the file has frontmatter, `name` and `description` are there, no two share a `name`; otherwise Claude Code silently does not load the subagent |
-| `A6` | warn | warn | every entry of a subagent's `tools` is a tool Claude Code knows; an unknown name is silently dropped, and a subagent with none left does not start |
-| `A7` | warn | warn | every entry of a subagent's `disallowedTools` is a tool Claude Code knows; an unknown name (`bash`) denies nothing |
-| `H9` | warn | warn | a settings file has no top-level key that only works elsewhere (`defaultMode`, `deny`, `disallowedTools`, `mcpServers`); Claude Code silently ignores it |
-| `H7`, `H8` | warn | warn | a script a hook command names under `$CLAUDE_PROJECT_DIR` exists, and has execute permission when the command runs it directly |
-| `allowlist` | as the entry's rule | as the entry's rule | exceptions: expired, no-longer-needed or miscounted (`count` above or below the findings) allowlist entries fail when their rule is an `error` on that file and warn when it is `warn` or `off`; entries warn before they expire; an override glob that matches no file warns |
-| `disable` | error | error | per-line directives: a malformed one fails, one that suppresses nothing warns |
+| `S13` | off | error | `SKILL.md` body within the 5,000 tokens Claude Code keeps of an invoked skill after compaction (estimated without a tokenizer) |
+| `S14` | error | error | a relative Markdown link in a `SKILL.md` body points to a tracked file or directory |
+| `P1`–`P5` | error | error | rule files in `.claude/rules/`: the frontmatter parses, `paths` is a glob or a list of globs, every pattern matches a tracked file, no look-alike key (`globs`) instead of `paths`, every list item is a string; each mistake silently loads the rule in every session or never |
+| `A1`–`A5` | error | error | subagent files in `.claude/agents/`: the frontmatter parses, the file has frontmatter, `name` and `description` are there, no two share a `name`; otherwise Claude Code silently does not load the subagent |
+| `A6` | error | error | every entry of a subagent's `tools` is a tool Claude Code knows; an unknown name is silently dropped, and a subagent with none left does not start |
+| `A7` | error | error | every entry of a subagent's `disallowedTools` is a tool Claude Code knows; an unknown name (`bash`) denies nothing |
+| `H1`–`H9` | error | error | Claude Code settings JSON validity, hook command/script checks, and misplaced top-level keys |
+| `M1`–`M4` | error | error | `.mcp.json` validity, `mcpServers` shape, server transport type, and required fields |
+| `X1`–`X4` | error | error | Codex `.codex/config.toml` validity, `project_doc_*` types, `mcp_servers`, and `skills` config (`enabled` required) |
+| `G1`–`G5` | error | error | Antigravity lifecycle hooks (`**/.agents/hooks.json`, `**/.agent/hooks.json`: `command`/`prompt` handlers) and MCP server configs (`**/.agents/mcp_config.json`, `**/.agents/plugins/*/mcp_config.json`) |
+| `allowlist` | error | error | exceptions: expired, no-longer-needed or miscounted (`count` above or below the findings) allowlist entries fail; an override glob that matches no file fails |
+| `disable` | error | error | per-line directives: a malformed directive or one that suppresses nothing fails |
 
-Every rule except `R1a` and `R1c` ships at `warn` or `off`; raise a rule to `error` in your own config once it is
-clean. Why each rule exists, where its default comes from and its measured false-positive rate:
+All active rules emit `error` findings (`off` disables a rule). Why each rule exists, where its default comes from and its measured false-positive rate:
 [`docs/rules.md`](docs/rules.md). What it found on 22 popular public repositories with no config, and
 how that changed from 0.4.0: [`docs/field-report.md`](docs/field-report.md).
 
 ### Other instruction files
 
-The default checks `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and the `.md` files under `.claude/rules/`,
+The default checks `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.agents/rules/*.md`, and the `.md` files under `.claude/rules/`,
 at any depth (a rules file named `*.local.md` only through `extend_globs`). A `CLAUDE.local.md` is usually untracked, so only `--no-git` finds it. To add others, list
 them in `[discover] extend_globs`:
 
 ```toml
 [discover]
-extend_globs = ["GEMINI.md", "**/GEMINI.md", ".github/copilot-instructions.md"]
+extend_globs = [".github/copilot-instructions.md"]
 ```
 
 - `extend_globs` adds to the default list; `globs` replaces it. `extend_globs` from `extends` files add up.
@@ -130,9 +125,9 @@ documented" means the documentation does not say, not that the feature is missin
 | | agentfile-lint | [agnix](https://github.com/agent-sh/agnix) | [ctxlint](https://github.com/YawLabs/ctxlint) | [agentlinter](https://github.com/seojoonkim/agentlinter) |
 |---|---|---|---|---|
 | Runs on | Python 3.11+, nothing to install (standard library plus a vendored copy of PyYAML) | Rust binary (npm, brew, pip, cargo) | Node (`npx`), no runtime dependencies | Node 18+ (`npx`) |
-| Files | `AGENTS.md`, `CLAUDE.md`, `.claude/rules/`, `SKILL.md`, hooks, MCP; others by glob | `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, hooks, MCP, Cursor, Copilot, more | context files of 16 tools, MCP config | `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Cursor, Copilot, more |
+| Files | `AGENTS.md` / `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/rules/`, `.claude/rules/`, `.claude/agents/`, `SKILL.md`, Claude Code hooks/MCP, `.codex/config.toml`, Antigravity hooks/MCP, opt-in `docs_globs`; others by glob | `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, hooks, MCP, Cursor, Copilot, more | context files of 16 tools, MCP config | `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Cursor, Copilot, more |
 | Shared config | `extends` presets and files | `extend` base files | not documented | `extends` of the built-in preset |
-| Exceptions | allowlist entries need a reason and an expiry date, expired or unneeded entries fail (warn, for a rule at `warn`); path overrides need a reason and raise a level only with `raise = true`; per-line directives need a reason, unused ones warn | disabled rules, per-file overrides, inline comments | ignored rules with an optional reason; unused ones reported | ignored paths |
+| Exceptions | allowlist entries need a reason and an expiry date, expired or unneeded entries fail; path overrides need a reason and raise a level only with `raise = true`; per-line directives need a reason, unused ones fail | disabled rules, per-file overrides, inline comments | ignored rules with an optional reason; unused ones reported | ignored paths |
 | Vendored copy | reproducible directory with a hash check | not documented | not documented | not documented |
 | References checked | test names, `§N` spec sections; paths with `preset:strict` | import paths, commands, referenced files | paths, commands (against `package.json`, `Makefile`) | file references, imports |
 | Duplicates between files | identical lines in a file and its ancestors | not documented | duplicate content across files | duplicate content; across files not documented |
@@ -153,7 +148,6 @@ agentfile-lint --no-git              # walk the current directory instead (no gi
 agentfile-lint --list-rules          # rules and their effective levels
 agentfile-lint --today 2026-01-31    # replace the current date (reproducible runs)
 agentfile-lint --config path.toml    # explicit config instead of .agentfile-lint.toml
-agentfile-lint --warn-as-error
 agentfile-lint --format json         # or github (workflow commands) or sarif; default text
 agentfile-lint --fix                 # apply safe fixes, then report what is left
 agentfile-lint --diff                # print those fixes as a diff instead; add --unsafe-fixes for the rest
@@ -181,7 +175,7 @@ Experimental commands may change their output and options in any minor release; 
 follows [`docs/versioning.md`](docs/versioning.md).
 
 Findings go to stdout, one line each: `file:line: severity: rule-id: message`, where `severity` is
-`error` or `warning`; a finding about a whole file has no line: `file: severity: rule-id: message`.
+`error`; a finding about a whole file has no line: `file: severity: rule-id: message`.
 `--format json` prints one document, `{"version": 1, "findings": [...]}`, each finding with `file`,
 `line` (`null` for a whole file), `level`, `rule`, `message` and `fix` (`null` or its edits); `--format github` prints GitHub
 workflow commands; `--format sarif` prints one SARIF 2.1.0 log for code scanning, with `fixes`. Usage and configuration problems, and the `--fix` summary, go to stderr. Exit codes: `0` no errors, `1` at
@@ -209,7 +203,7 @@ globs = ["AGENTS.md", "**/AGENTS.md"]
 excluded_blocks = [{ begin = "<!-- BEGIN:x -->", end = "<!-- END:x -->" }]
 
 [rules.R1d]
-level = "error"                     # error | warn | off; each rule id has one level
+level = "error"                     # error | off; each rule id has one level
 max_chars = 500                     # required unless R1d is off
 
 # First matching glob wins; a file matching no entry has no limit.
@@ -227,29 +221,29 @@ max_days = 90
 [[allowlist.entries]]
 rule = "R1a"
 path = "docs/AGENTS.md"
-count = 1  # findings of R1a in that file; more or fewer fail (warn, for a rule at warn)
+count = 1  # findings of R1a in that file; more or fewer fail
 reason = "split planned in the tracker"
 expires = 2026-12-31
 
 # Permanent path scope: translated copies duplicate the root file on purpose.
 [[overrides]]
 paths = ["docs/*/AGENTS.md"]
-rules = { ancestor-duplicates = "off" }  # rule id or alias -> "warn" or "off"
+rules = { ancestor-duplicates = "off" }  # rule id or alias -> "off"
 reason = "translations of the root AGENTS.md"
 
-# Raising takes `raise = true`: here R5b, off by default, is a warning under services/.
+# Raising takes `raise = true`: here R4a, off by default, is an error under services/.
 [[overrides]]
 paths = ["services/**"]
-rules = { R5b = "warn" }                 # with raise = true: "error" or "warn"
+rules = { R4a = "error" }                # with raise = true: "error"
 raise = true
-reason = "service guides must not copy each other"
+reason = "service guides must not carry stale dates or issue numbers"
 ```
 
 The allowlist is for debt with an end date; `[[overrides]]` is for paths that are meant to differ.
 An override only lowers a rule's level unless it says `raise = true`; when entries that lower and
 entries that raise both match a file, lowering wins. Entries from `extends` are added to the
 repository's own; `[[overrides]] unset = ["docs/**"]` (with a `reason`) removes an inherited glob. A
-glob that matches no instruction file is a warning on the config file that wrote it.
+glob that matches no instruction file is an error on the config file that wrote it.
 
 A single line can be exempted in the file itself, with the rule ids and a required reason:
 
@@ -258,8 +252,8 @@ A single line can be exempted in the file itself, with the rule ids and a requir
 Run make check before every push.
 ```
 
-It covers the next line only and not the whole-file rules (`R1a`, `R1b`, `R1c`, `R1e`, `C1`); a directive that
-suppresses nothing is a warning, a malformed one an error.
+It covers the next line only and not the whole-file rules (`R1a`, `R1b`, `R1c`, `R1e`, `C1`); a malformed directive or one that
+suppresses nothing is an error.
 
 ## Install and wire up
 
@@ -305,8 +299,8 @@ pre-commit:
       run: python3 -m agentfile_lint
 ```
 
-GitHub Actions (pin to a full commit SHA; no `paths:` filter, plus a weekly run so allowlist expiry
-warnings appear even when nobody commits):
+GitHub Actions (pin to a full commit SHA; no `paths:` filter, plus a weekly run so expired allowlist
+entries are caught even when nobody commits):
 
 ```yaml
 on:
@@ -321,7 +315,7 @@ on:
 ```
 
 The action runs with `--format github`, so findings appear as annotations on the pull request. GitHub
-shows at most 10 errors and 10 warnings per step; the others stay in the log with their file and line.
+shows at most 10 error annotations per step; the others stay in the log with their file and line.
 When the repository is checked out to a subdirectory, set `working-directory: <dir>`; `config` is then
 relative to it, and annotations still point at the right file.
 
@@ -346,7 +340,7 @@ permissions:
 ```
 
 `R2` and `R3c` need configuration to check anything (section lists, spec mappings); the preset
-documents every key. A rule at `error` can still emit some findings as warnings.
+documents every key.
 The review criteria for what no program can decide are in `rubric.md`, with a pull request snippet in
 `docs/pr-template-snippet.md`; the release and upgrade process is in `docs/versioning.md`.
 

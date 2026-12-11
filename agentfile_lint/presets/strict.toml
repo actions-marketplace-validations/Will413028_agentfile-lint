@@ -1,30 +1,35 @@
-# preset:strict -- the default preset plus the heuristic rules and the C1 convention, all as warnings.
+# preset:strict -- the default preset plus the heuristic, line-limit, and convention checks
+# (`R1b`, `R3a`, `R3b`, `R4a`, `C1`, `S2`, `S13`, and 24 KB `GEMINI.md` in `R1a`), all at error.
 # Use it with `extends = ["preset:strict"]`; a repository config can still override single keys.
-# These rules guess (R3b, R4a, R4b, R6), estimate (S13) or check a convention (C1, R5b), so they are off in
-# the default preset; docs/rules.md lists their measured false-positive rates.
 # Like every file a config extends, it is a change on top of preset:default, which applies once.
 
+[rules.R1a]
+limits = [
+  { glob = "**/GEMINI.md", max_bytes = 24000 },
+  { glob = "**/.agents/rules/*.md", max_bytes = 24000 },
+]
+
+[rules.R1b]
+level = "error"
+
+[rules.R3a]
+level = "error"
+
 [rules.R3b]
-level = "warn"
+level = "error"
 
 [rules.R4a]
-level = "warn"
-
-[rules.R4b]
-level = "warn"
+level = "error"
 
 [shared.duplicates]
 ancestor_pairs = "any"
 exclude = []
 
-[rules.R5b]
-level = "warn"
-
-[rules.R6]
-level = "warn"
-
 [rules.C1]
-level = "warn"
+level = "error"
+
+[rules.S2]
+level = "error"
 
 [rules.S13]
-level = "warn"
+level = "error"

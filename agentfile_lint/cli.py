@@ -3,8 +3,8 @@
 Output: every finding on stdout, by default one line each, `file:line: severity: rule-id: message`
 (`file: severity: rule-id: message` for a whole-file finding); `--format json|github` in `finding.py`,
 `--format sarif` in `sarif.py`.
-Usage and config problems go to stderr. Exit codes: 0 no errors (warnings allowed), 1 at least one
-error, 2 usage or config problem.
+Usage and config problems go to stderr. Exit codes: 0 no findings, 1 at least one
+finding, 2 usage or config problem.
 """
 from __future__ import annotations
 
@@ -39,7 +39,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--today", help="YYYY-MM-DD, replaces the current date (reproducible runs)")
     p.add_argument("--version", action="version", version=f"agentfile-lint {__version__}")
     p.add_argument("--list-rules", action="store_true", help="print the rules and their effective levels, then exit")
-    p.add_argument("--warn-as-error", action="store_true", help="treat warnings as errors")
     p.add_argument("--format", choices=list(FORMATS),
                    help="output format for findings: text (default), json, github (workflow commands) or sarif (2.1.0)")
     mode = p.add_mutually_exclusive_group()
@@ -72,7 +71,7 @@ def _config_main(argv: list[str]) -> int:
     p.add_argument("--today", help="YYYY-MM-DD, used to validate allowlist expiry dates")
     args = p.parse_args(argv)
     try:
-        today = datetime.date.fromisoformat(args.today) if args.today else datetime.date.today()
+        today = datetime.date.fromisoformat(args.today) if args.today else datetime.datetime.now(datetime.timezone.utc).date()
     except ValueError:
         sys.stderr.write("agentfile-lint: --today must be YYYY-MM-DD\n")
         return 2
@@ -109,7 +108,7 @@ def _plan_fixes(args, root: Path, cfg, cfg_path: Path | None, today: datetime.da
             wider = fix.widened(cfg.entries, again.entries)
             if wider:
                 raise fix.Rejected(f"the edited config would allow more exceptions ({', '.join(wider)})")
-        result = engine.run(root, again, today, args.warn_as_error, use_git=not args.no_git,
+        result = engine.run(root, again, today, use_git=not args.no_git,
                             replaced={p: t for p, t in texts.items() if p != config_key})
         return result.findings, result.suppressed, result.texts
 
@@ -154,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--diff prints a diff, not findings; drop --format")
     args.format = args.format or "text"
     try:
-        today = datetime.date.fromisoformat(args.today) if args.today else datetime.date.today()
+        today = datetime.date.fromisoformat(args.today) if args.today else datetime.datetime.now(datetime.timezone.utc).date()
     except ValueError:
         sys.stderr.write("agentfile-lint: --today must be YYYY-MM-DD\n")
         return 2
@@ -187,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     findings = []
     if not args.files or _relevant(args.files, root, cwd, cfg.all_globs()):
         try:
-            analysis = engine.run(root, cfg, today, args.warn_as_error, use_git=not args.no_git)
+            analysis = engine.run(root, cfg, today, use_git=not args.no_git)
             findings = analysis.findings
             if args.fix or args.diff:
                 outcome = _plan_fixes(args, root, cfg, cfg_path, today, analysis)

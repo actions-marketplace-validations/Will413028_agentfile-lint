@@ -82,11 +82,11 @@ class SarifFormatTest(unittest.TestCase):
     def test_results_carry_rule_level_message_and_location(self):
         results = self.log["runs"][0]["results"]
         self.assertEqual(results, [
-            {"ruleId": "R1b", "level": "warning", "message": {"text": "file is 2 lines, limit 1"},
+            {"ruleId": "R1b", "level": "error", "message": {"text": "file is 2 lines, limit 1"},
              "locations": [{"physicalLocation": {"artifactLocation": {"uri": "AGENTS.md"}}}]},
             {"ruleId": "R1d", "level": "error", "message": {"text": "line is 600 characters, limit 500"},
              "locations": [{"physicalLocation": {"artifactLocation": {"uri": "AGENTS.md"}, "region": {"startLine": 2}}}]},
-            {"ruleId": "R5a", "level": "warning", "message": {"text": R5_MESSAGE},
+            {"ruleId": "R5a", "level": "error", "message": {"text": R5_MESSAGE},
              "locations": [{"physicalLocation": {"artifactLocation": {"uri": "a%2Cb/AGENTS.md"}, "region": {"startLine": 1}}}]},
         ])
 

@@ -4,7 +4,7 @@ import tomllib
 import unittest
 
 import helpers
-from agentfile_lint.rules import RETIRED
+from agentfile_lint.rules import RULES
 
 CHANGELOG = (helpers.REPO / "CHANGELOG.md").read_text(encoding="utf-8")
 PRESETS_DIR = helpers.REPO / "agentfile_lint" / "presets"
@@ -26,21 +26,18 @@ def graduated(text):
 
 
 class VersioningTest(unittest.TestCase):
-    def test_rules_not_graduated_stay_at_or_below_warn(self):
-        # `off` is allowed: lowering a rule never needs a Graduated entry (docs/versioning.md).
-        grad = graduated(CHANGELOG)
+    def test_preset_rules_only_use_error_or_off(self):
         self.assertIn("strict.toml", ALL_PRESETS)
         for name, preset in ALL_PRESETS.items():
             for rule_id, params in preset.get("rules", {}).items():
-                if rule_id not in grad and "level" in params:
-                    self.assertIn(params["level"], ("warn", "off"), f"{name}: {rule_id} is not listed under Graduated in CHANGELOG.md")
+                if "level" in params:
+                    self.assertIn(params["level"], ("error", "off"), f"{name}: {rule_id} must be error or off")
 
     def test_the_level_check_is_not_vacuous(self):
-        self.assertEqual(PRESET["rules"]["R2"]["level"], "warn")  # at least one non-graduated rule is checked
+        self.assertEqual(PRESET["rules"]["R2"]["level"], "error")
 
-    def test_graduated_rules_exist_in_the_preset(self):
-        # A retired id (R1, split in 0.7.0) stays in the released sections; its successors are listed.
-        self.assertTrue(graduated(CHANGELOG) - set(RETIRED) <= set(PRESET["rules"]))
+    def test_preset_rule_ids_match_registered_rules(self):
+        self.assertEqual(set(PRESET["rules"]), set(RULES))
 
     def test_the_lint_itself_detects_a_violation(self):
         text = "## [1.0.0]\n\n### Graduated\n\n- `R1`: shipped at error\n\n### Added\n\n- `R2` something\n"

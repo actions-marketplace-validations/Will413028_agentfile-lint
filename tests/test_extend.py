@@ -13,13 +13,13 @@ def run(files, *args):
 
 
 class ExtendGlobsTest(unittest.TestCase):
-    FILES = {"AGENTS.md": b"\xff\n", "GEMINI.md": b"\xff\n"}  # E0 is always on: it shows which files are read
+    FILES = {"AGENTS.md": b"\xff\n", ".github/copilot-instructions.md": b"\xff\n"}  # E0 is always on: it shows which files are read
     E0 = "{}: error: E0: file is not valid UTF-8\n"
 
     def test_adds_to_the_preset_globs(self):
         self.assertEqual(run(self.FILES).stdout, self.E0.format("AGENTS.md"))
-        r = run({**self.FILES, CFG: '[discover]\nextend_globs = ["GEMINI.md"]\n'})
-        self.assertEqual(r.stdout, self.E0.format("AGENTS.md") + self.E0.format("GEMINI.md"), r.stderr)
+        r = run({**self.FILES, CFG: '[discover]\nextend_globs = [".github/copilot-instructions.md"]\n'})
+        self.assertEqual(r.stdout, self.E0.format(".github/copilot-instructions.md") + self.E0.format("AGENTS.md"), r.stderr)
 
     def test_concatenates_along_extends_and_survives_a_child_globs(self):
         root = helpers.make_repo({
@@ -32,6 +32,10 @@ class ExtendGlobsTest(unittest.TestCase):
             "agents_globs": ["**/.claude/agents/**/*.md"], "extend_agents_globs": [],
             "hooks_globs": ["**/.claude/settings.json", "**/.claude/settings.local.json"], "extend_hooks_globs": [],
             "mcp_globs": [".mcp.json"], "extend_mcp_globs": [],
+            "docs_globs": [], "extend_docs_globs": [],
+            "codex_globs": ["**/.codex/config.toml"], "extend_codex_globs": [],
+            "agy_hooks_globs": ["**/.agents/hooks.json", "**/.agent/hooks.json"], "extend_agy_hooks_globs": [],
+            "agy_mcp_globs": ["**/.agents/mcp_config.json", "**/.agents/plugins/*/mcp_config.json"], "extend_agy_mcp_globs": [],
         })
 
     def test_hooks_and_mcp_globs_concatenate_the_same_way(self):
@@ -53,6 +57,17 @@ class ExtendGlobsTest(unittest.TestCase):
         doc = json.loads(helpers.run_new(root, "config").stdout)
         self.assertEqual((doc["discover"]["skill_globs"], doc["discover"]["extend_skill_globs"]),
                          (["x/SKILL.md"], ["a/SKILL.md", "b/SKILL.md"]))
+
+    def test_docs_globs_concatenate_the_same_way(self):
+        root = helpers.make_repo({
+            "AGENTS.md": "ok\n", "base.toml": '[discover]\nextend_docs_globs = ["docs/a/**/*.md"]\n',
+            CFG: 'extends = ["base.toml"]\n[discover]\ndocs_globs = ["docs/*.md"]\nextend_docs_globs = ["docs/b/*.md"]\n',
+        })
+        doc = json.loads(helpers.run_new(root, "config").stdout)
+        self.assertEqual(
+            (doc["discover"]["docs_globs"], doc["discover"]["extend_docs_globs"]),
+            (["docs/*.md"], ["docs/a/**/*.md", "docs/b/*.md"]),
+        )
 
     def test_extend_skill_globs_at_the_top_level_fails(self):
         r = run({"AGENTS.md": "ok\n", CFG: 'extend_skill_globs = ["a/SKILL.md"]\n'})
@@ -81,7 +96,7 @@ class ExcludeTest(unittest.TestCase):
         r = run({**self.FILES, CFG: '[shared.duplicates]\nexclude = ["pkg/AGENTS.md"]\n'})
         found = self.r5a(r)
         self.assertEqual(len(found), 1, r.stdout)
-        self.assertTrue(found[0].startswith("pkg/sub/AGENTS.md:1: warning: R5a: line repeats AGENTS.md:1"), found)
+        self.assertTrue(found[0].startswith("pkg/sub/AGENTS.md:1: error: R5a: line repeats AGENTS.md:1"), found)
 
     def test_type_error_fails(self):
         r = run({"AGENTS.md": "ok\n", CFG: '[shared.duplicates]\nexclude = "pkg/**"\n'})

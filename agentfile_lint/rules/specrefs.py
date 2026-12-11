@@ -1,7 +1,9 @@
 """R3c: a spec section reference (`§N`) must match a numbered heading in the spec document.
 
 `specs` maps instruction files to their spec document: the first entry whose `glob` matches the
-file applies, and `{1}`, `{2}` in `spec` stand for what the glob's `*` matched. A reference written
+file applies, and `{1}`, `{2}` in `spec` stand for what the glob's `*` matched. `spec` may be a
+single tracked path or a glob pattern (`*`, `**`, `?`), in which case headings from every matching
+tracked file are accepted together. A reference written
 as `name §N` (an ASCII word directly before the sign, other than one of `plain_words` such as "see")
 points at another document and is skipped when `ignore_qualified` is true. `ignore_before` lists regexes tested against the text before a reference
 on its line (for example a phrase naming another document). With no `specs` the rule does nothing.
@@ -78,6 +80,26 @@ def _numbers(heading: re.Pattern[str], body: str) -> set[str]:
     return out
 
 
+def _is_glob(spec: str) -> bool:
+    return any(c in spec for c in "*?")
+
+
+def _spec_sections(ctx: Context, heading: re.Pattern[str], spec: str) -> set[str] | None:
+    if not _is_glob(spec):
+        body = ctx.read(spec) if spec in ctx.tracked_set else None
+        return None if body is None else _numbers(heading, body)
+    pat = glob_to_regex(spec)
+    matched = [p for p in ctx.tracked if pat.match(p)]
+    if not matched:
+        return None
+    out: set[str] = set()
+    for p in matched:
+        body = ctx.read(p)
+        if body is not None:
+            out.update(_numbers(heading, body))
+    return out
+
+
 def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> list[Finding]:
     ref = re.compile(params["ref_pattern"])
     heading = re.compile(params["heading_pattern"], re.MULTILINE)
@@ -88,8 +110,7 @@ def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> 
         if spec is None:
             continue
         if spec not in sections:
-            body = ctx.read(spec) if spec in ctx.tracked_set else None
-            sections[spec] = None if body is None else _numbers(heading, body)
+            sections[spec] = _spec_sections(ctx, heading, spec)
         known = sections[spec]
         missing_reported = False
         for number, line in prose_lines(text):
@@ -102,7 +123,10 @@ def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> 
                     if missing_reported:
                         continue
                     missing_reported = True
-                    found.append(Finding(path, number, ID, f"spec document {spec} is not a tracked file"))
+                    if _is_glob(spec):
+                        found.append(Finding(path, number, ID, f"spec pattern {spec} matches no tracked files"))
+                    else:
+                        found.append(Finding(path, number, ID, f"spec document {spec} is not a tracked file"))
                 elif m.group(1) not in known:
                     found.append(Finding(path, number, ID, f"§{m.group(1)} has no matching heading in {spec}"))
     return found

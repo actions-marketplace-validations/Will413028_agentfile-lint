@@ -259,9 +259,9 @@ class ValidSettingsTest(unittest.TestCase):
             "PostToolUse PostToolUseFailure PostToolBatch Notification MessageDisplay SubagentStart SubagentStop "
             "TaskCreated TaskCompleted Stop StopFailure TeammateIdle InstructionsLoaded ConfigChange CwdChanged "
             "DirectoryAdded FileChanged WorktreeCreate WorktreeRemove PreCompact PostCompact PreModelSwitch "
-            "PostModelSwitch Elicitation ElicitationResult SessionEnd"
+            "PostModelSwitch Elicitation ElicitationResult SessionEnd PreSkillShellCommand"
         ).split()
-        self.assertEqual(len(events), 33)
+        self.assertEqual(len(events), 34)
         text = hooks({e: [{"hooks": [{"type": "command", "command": "true"}]}] for e in events})
         self.assertEqual(rules_of(text), [])
 
@@ -280,7 +280,7 @@ class JsonTest(unittest.TestCase):
     def test_invalid_json_is_reported_at_its_line(self):
         found, doc = lint({SETTINGS: '{\n  "hooks": {\n    "Stop": [}\n}\n'})
         self.assertEqual(found, [(SETTINGS, 3, "H1")])
-        self.assertEqual(doc["findings"][0]["level"], "warning")
+        self.assertEqual(doc["findings"][0]["level"], "error")
         self.assertIn("not valid JSON", doc["findings"][0]["message"])
 
     def test_json_that_javascript_rejects_is_invalid(self):
@@ -435,7 +435,7 @@ class FamilyTest(unittest.TestCase):
         doc = json.loads(run_new(root, "config", "--format", "json").stdout)
         self.assertEqual(doc["discover"]["hooks_globs"], ["**/.claude/settings.json", "**/.claude/settings.local.json"])
         self.assertEqual(doc["discover"]["extend_hooks_globs"], [])
-        self.assertEqual([doc["rules"][f"H{i}"] for i in range(1, 7)], [{"level": "warn"}] * 6)
+        self.assertEqual([doc["rules"][f"H{i}"] for i in range(1, 7)], [{"level": "error"}] * 6)
 
 
 class MisplacedKeyTest(unittest.TestCase):

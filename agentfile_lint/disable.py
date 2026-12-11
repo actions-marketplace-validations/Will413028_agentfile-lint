@@ -1,10 +1,10 @@
-"""Per-line suppression: `<!-- agentfile-lint-disable-next-line R5a, R4b -- reason -->` (docs/adr/0006).
+"""Per-line suppression: `<!-- agentfile-lint-disable-next-line R5a, R4a -- reason -->` (docs/adr/0006).
 
 A directive is a line of its own, outside fenced code. It drops the findings of the named rules on the
 next line of the same file ("next line" as `rules._text.split_lines` counts lines). Rule ids or their
 aliases and a reason after ` -- ` are required; whole-file rules (`WHOLE_FILE` in a rule module) are not
-accepted, since their findings have no line. A malformed directive is an error and a directive that
-drops nothing is a warning, both under the pseudo rule `disable`, which no level or override changes.
+accepted, since their findings have no line. Both malformed directives and directives that suppress
+nothing are reported as errors under the pseudo rule `disable`, which no level or override changes.
 Suppressed findings never reach the allowlist, so they do not count toward an entry's `count`.
 
 Fixes (docs/design.md, Fixes): a directive none of whose rules suppresses anything is removed, line and
@@ -96,7 +96,7 @@ def scan(path: str, text: str) -> tuple[list[Directive], list[Finding]]:
 
 
 def apply(findings: list[Finding], files: dict[str, str]) -> list[Finding]:
-    """Drop findings a directive covers; add errors for malformed directives and warnings for unused ones."""
+    """Drop findings a directive covers; add errors for malformed and unused directives."""
     directives: list[Directive] = []
     notes: list[Finding] = []
     for path, text in files.items():
@@ -118,7 +118,7 @@ def apply(findings: list[Finding], files: dict[str, str]) -> list[Finding]:
         for rule in unused:
             notes.append(Finding(d.path, d.line, RULE_ID,
                                  f"directive for {rule} suppresses nothing on the next line; remove it",
-                                 level="warn", fix=repair))
+                                 level="error", fix=repair))
     return kept + notes
 
 

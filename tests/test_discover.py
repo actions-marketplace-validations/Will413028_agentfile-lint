@@ -1,11 +1,13 @@
-import subprocess
 import unittest
 
 import helpers
 from agentfile_lint import discover
 
-GLOBS = ["AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "**/CLAUDE.md"]
-DEFAULT_EXTRA = ["**/CLAUDE.local.md", "**/.claude/rules/**/*.md"]  # in the default since 0.9.0
+GLOBS = ["AGENTS.md", "**/AGENTS.md", "AGENTS.override.md", "**/AGENTS.override.md", "CLAUDE.md", "**/CLAUDE.md"]
+DEFAULT_EXTRA = [
+    "**/CLAUDE.local.md", "**/.claude/rules/**/*.md",
+    "GEMINI.md", "**/GEMINI.md", "**/.agents/rules/*.md",
+]
 BIG = "x" * 600 + "\n"
 R1_LINE = {".agentfile-lint.toml": "[rules.R1d]\nlevel = \"error\"\nmax_chars = 500\n"}  # BIG violates it, if analyzed
 
@@ -86,10 +88,27 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(helpers.run_new(root, "README.md").returncode, 0)
 
     def test_not_a_git_repo_is_a_usage_error(self):
-        import tempfile, pathlib
+        import pathlib
+        import tempfile
         d = pathlib.Path(tempfile.mkdtemp(prefix="il-nogit-"))
         r = helpers.run_new(d)
         self.assertEqual(r.returncode, 2)
+
+    def test_fast_glob_filter_matches_reference_glob_semantics(self):
+        globs = GLOBS + DEFAULT_EXTRA + ["docs/*.md", "sub/*/AGENTS.md", "a/**/nested?.md"]
+        paths = [
+            "AGENTS.md", "a/AGENTS.md", "sub/x/AGENTS.md", "sub/a/b/AGENTS.md",
+            "NOTES.local.md", "CLAUDE.local.md", "x/CLAUDE.local.md",
+            ".claude/rules/a.md", ".claude/rules/a/b.md", "sub/.claude/rules/c.md",
+            "docs/intro.md", "docs/nested/page.md", "a/nested1.md", "a/b/nested2.md", "a/b/nested12.md",
+        ]
+        for path in paths:
+            expected = any(
+                (not path.endswith(".local.md") or g.endswith(".local.md")) and discover.glob_to_regex(g).match(path)
+                for g in globs
+            )
+            self.assertEqual(discover.discovered(path, globs), expected, path)
+        self.assertFalse(discover.discovered("AGENTS.md", []))
 
 
 if __name__ == "__main__":

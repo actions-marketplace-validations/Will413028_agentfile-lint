@@ -54,14 +54,13 @@ CHECKS = (
 SHARED = ("hooks", {"project_dir"})
 WHOLE_FILE = tuple(rule_id for rule_id, _, _ in CHECKS)   # JSON has no comments; no directive applies
 
-# Hooks reference, "Hook lifecycle" table and "Hook events" sections (2026-11-06); `claude doctor`
-# on 2.1.318 lists the same 33.
+# Hooks reference, "Hook lifecycle" table and "Hook events" sections (read 2026-12-06): 34 events.
 EVENTS = frozenset((
     "SessionStart Setup UserPromptSubmit UserPromptExpansion PreToolUse PermissionRequest PermissionDenied "
     "PostToolUse PostToolUseFailure PostToolBatch Notification MessageDisplay SubagentStart SubagentStop "
     "TaskCreated TaskCompleted Stop StopFailure TeammateIdle InstructionsLoaded ConfigChange CwdChanged "
     "DirectoryAdded FileChanged WorktreeCreate WorktreeRemove PreCompact PostCompact PreModelSwitch "
-    "PostModelSwitch Elicitation ElicitationResult SessionEnd"
+    "PostModelSwitch Elicitation ElicitationResult SessionEnd PreSkillShellCommand"
 ).split())
 # Hooks reference, "Hook handler fields": handler type -> its fields marked required (besides `type`).
 REQUIRED = {

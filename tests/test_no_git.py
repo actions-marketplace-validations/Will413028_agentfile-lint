@@ -17,7 +17,7 @@ FILES = {
     "docs/present.md": "x\n",
     "sub/CLAUDE.md": "@AGENTS.md\n",
     # R3b reads the whole file set (`docs/present.md` must be found, `docs/missing.md` not); C1 sees CLAUDE.md.
-    ".agentfile-lint.toml": '[rules.R3b]\nlevel = "error"\n[rules.C1]\nlevel = "warn"\n',
+    ".agentfile-lint.toml": '[rules.R3b]\nlevel = "error"\n[rules.C1]\nlevel = "error"\n',
 }
 
 

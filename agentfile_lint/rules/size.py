@@ -2,10 +2,12 @@
 
 - R1a (`file-bytes`) and R1b (`file-lines`): per-file limits chosen by path glob (first match wins in
   each id's own `limits`), counted on the text as stored on disk minus `[shared.size] excluded_blocks`.
-- R1c (`path-bytes`): the combined size of a file and the files matching the same glob in its ancestor
-  directories, the set an agent loads from the root down (Codex stops at 32 KiB in total). Every entry
-  applies. Sizes are the bytes stored on disk, as the agent reads them (no block removal). The finding
-  is on the file where the total first exceeds the limit, not on the files below it.
+- R1c (`path-bytes`): the combined size of a file and the active files matching the entry's `glob` or
+  `globs` in its ancestor directories, the set an agent loads from the root down (Codex reads
+  `AGENTS.override.md` or `AGENTS.md` per directory and stops at 32 KiB in total). Every entry applies.
+  When an entry uses `globs` (an ordered list), an earlier glob shadows later ones in the same directory.
+  Sizes are the bytes stored on disk, as the agent reads them (no block removal). The finding is on the
+  file where the total first exceeds the limit, not on the files below it.
 - R1d (`line-length`): characters per line outside the excluded blocks.
 - R1e (`file-chars`): characters per file (code points, as `wc -m` counts, a CR included) after removing
   the frontmatter and block-level HTML comments and trimming surrounding whitespace, the text Claude
@@ -17,19 +19,23 @@ from __future__ import annotations
 
 import posixpath
 import re
+import tomllib
 from typing import Any
 
 from .. import frontmatter
 from ..context import Context, normalize_newlines
 from ._text import LINE_END, parent_dirs, split_lines
 from ..discover import glob_to_regex
-from ..errors import ConfigError, check_keys, expect_int, expect_str, expect_table_list, require_keys
+from ..errors import (
+    ConfigError, check_keys, expect_bool, expect_int, expect_str, expect_str_list,
+    expect_table_list, require_keys,
+)
 from ..finding import Finding
 
 CHECKS = (
     ("R1a", "file-bytes", "bytes per file, limits by path glob (first match wins)"),
     ("R1b", "file-lines", "lines per file, limits by path glob (first match wins)"),
-    ("R1c", "path-bytes", "combined bytes of a file and the same-glob files in its ancestor directories"),
+    ("R1c", "path-bytes", "combined bytes of a file and matching files in its ancestor directories"),
     ("R1d", "line-length", "characters per line"),
     ("R1e", "file-chars", "characters per file without frontmatter and block HTML comments, limits by path glob"),
 )
@@ -83,9 +89,26 @@ def validate(shared: dict[str, Any], tables: dict[str, dict[str, Any]]) -> tuple
         for i, raw in enumerate(expect_table_list(table["limits"], f"{where}.limits")):
             at = f"{where}.limits[{i}]"
             other = {k: v for k, v in _OTHER_ID.items() if k != key}
-            check_keys(raw, {"glob", key}, at, {**_ENTRY_REMOVED, **other})
-            require_keys(raw, ["glob", key], at)
-            limits.append({"glob": expect_str(raw["glob"], f"{at}.glob"), key: expect_int(raw[key], f"{at}.{key}")})
+            allowed = {"glob", "globs", "codex_config", key} if rule_id == "R1c" else {"glob", key}
+            check_keys(raw, allowed, at, {**_ENTRY_REMOVED, **other})
+            if rule_id == "R1c":
+                require_keys(raw, [key], at)
+                has_glob, has_globs = "glob" in raw, "globs" in raw
+                if has_glob == has_globs:
+                    msg = "set either glob or globs, not both" if has_glob else "missing key glob or globs"
+                    raise ConfigError(f"{at}: {msg}")
+                entry: dict[str, Any] = (
+                    {"glob": expect_str(raw["glob"], f"{at}.glob")}
+                    if has_glob
+                    else {"globs": expect_str_list(raw["globs"], f"{at}.globs")}
+                )
+                entry[key] = expect_int(raw[key], f"{at}.{key}")
+                if "codex_config" in raw and expect_bool(raw["codex_config"], f"{at}.codex_config"):
+                    entry["codex_config"] = True
+                limits.append(entry)
+            else:
+                require_keys(raw, ["glob", key], at)
+                limits.append({"glob": expect_str(raw["glob"], f"{at}.glob"), key: expect_int(raw[key], f"{at}.{key}")})
         params[rule_id] = limits
     table = tables["R1d"]
     check_keys(table, {"level", "max_chars"}, "rules.R1d", _TABLE_REMOVED)
@@ -151,6 +174,22 @@ def _complement(spans: list[tuple[int, int]], size: int) -> list[tuple[int, int]
     return kept
 
 
+def _codex_doc_max_bytes(ctx: Context) -> int | None:
+    text = ctx.family_files.get("codex", {}).get(".codex/config.toml")
+    if text is None and ".codex/config.toml" in ctx.tracked_set:
+        text = ctx.read(".codex/config.toml")
+    if text is None or not text.strip():
+        return None
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+    value = data.get("project_doc_max_bytes")
+    if not isinstance(value, bool) and isinstance(value, int) and value >= 1:
+        return value
+    return None
+
+
 def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> list[Finding]:
     found: list[Finding] = []
     if any(levels[rule_id] != "off" for rule_id in ("R1a", "R1b", "R1d", "R1e")):
@@ -159,17 +198,27 @@ def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> 
     if levels["R1c"] == "off":
         return found
     sizes = {p: len(text.encode("utf-8")) for p, text in ctx.raw.items()}  # bytes on disk
+    codex_limit = _codex_doc_max_bytes(ctx)
     for entry in params["R1c"]:
-        pattern = glob_to_regex(entry["glob"])
-        matched = {p: n for p, n in sizes.items() if pattern.match(p)}
-        by_dir: dict[str, list[str]] = {}
-        for p in sorted(matched):
-            by_dir.setdefault(posixpath.dirname(p), []).append(p)
-        limit = entry["max_bytes"]
-        for path in sorted(matched):
-            ancestors = [a for d in reversed(parent_dirs(path)) for a in by_dir.get(d, [])]  # root first
-            before = sum(matched[a] for a in ancestors)
-            total = before + matched[path]
+        patterns = [glob_to_regex(g) for g in (entry["globs"] if "globs" in entry else [entry["glob"]])]
+        by_dir: dict[str, tuple[int, list[str]]] = {}
+        for p in sorted(sizes):
+            rank = next((i for i, pat in enumerate(patterns) if pat.match(p)), None)
+            if rank is None:
+                continue
+            d = posixpath.dirname(p)
+            best, paths = by_dir.get(d, (rank, []))
+            if rank < best:
+                by_dir[d] = (rank, [p])
+            elif rank == best:
+                paths.append(p)
+                by_dir[d] = (best, paths)
+        active = {d: paths for d, (_, paths) in by_dir.items()}
+        limit = codex_limit if entry.get("codex_config") and codex_limit is not None else entry["max_bytes"]
+        for path in sorted(p for paths in active.values() for p in paths):
+            ancestors = [a for d in reversed(parent_dirs(path)) for a in active.get(d, [])]  # root first
+            before = sum(sizes[a] for a in ancestors)
+            total = before + sizes[path]
             if total <= limit or before > limit:  # within the limit, or the overflow starts above
                 continue
             if ancestors:

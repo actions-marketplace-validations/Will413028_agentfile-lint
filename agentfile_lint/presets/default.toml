@@ -1,6 +1,7 @@
 # Default preset shipped with agentfile-lint. Repo configs extend it and override single keys.
-# It runs only objective checks; the heuristic rules (R3b, R4a, R4b, R5b, R6) and the C1
-# convention are `off` here and turned on by `extends = ["preset:strict"]` (presets/strict.toml).
+# It runs objective checks whose violations drop instructions or silently skip configs; soft line
+# limits, heuristic or convention rules (`R1b`, `R3a`, `R3b`, `R4a`, `C1`, `S2`, `S5`–`S11`, `S13`)
+# are `off` here and turned on by `extends = ["preset:strict"]` or `extends = ["preset:agentskills"]`.
 extends = []
 # Shipped presets carry no [[overrides]]: overrides concatenate under `extends`, and a path scope is a
 # property of one repository's layout. Overrides belong in the repository's own config (docs/design.md).
@@ -10,7 +11,11 @@ extends = []
 # (https://code.claude.com/docs/en/memory). A `.local.md` file is found only through a glob that names
 # it, such as `**/CLAUDE.local.md`; it is usually untracked, so only `--no-git` finds it. A rules file
 # named `*.local.md` needs `extend_globs = ["**/.claude/rules/**/*.local.md"]`.
-globs = ["AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**/*.md"]
+globs = [
+  "AGENTS.md", "**/AGENTS.md", "AGENTS.override.md", "**/AGENTS.override.md",
+  "CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**/*.md",
+  "GEMINI.md", "**/GEMINI.md", "**/.agents/rules/*.md",
+]
 # SKILL.md files are a family of their own: only the S rules run on them, and R and C rules never do.
 skill_globs = ["**/SKILL.md"]
 # Claude Code subagent files (A rules): every .md under a .claude/agents/ directory.
@@ -19,11 +24,17 @@ agents_globs = ["**/.claude/agents/**/*.md"]
 hooks_globs = ["**/.claude/settings.json", "**/.claude/settings.local.json"]
 # Project MCP servers (M rules): only the repository root's .mcp.json.
 mcp_globs = [".mcp.json"]
+# Reference docs read on demand (D rules): opt-in per repository (empty by default).
+docs_globs = []
+# Codex configuration files (X rules): any .codex/config.toml in the repository.
+codex_globs = ["**/.codex/config.toml"]
+# Antigravity lifecycle hooks (G1 to G3) and MCP server configuration (G4 to G5).
+agy_hooks_globs = ["**/.agents/hooks.json", "**/.agent/hooks.json"]
+agy_mcp_globs = ["**/.agents/mcp_config.json", "**/.agents/plugins/*/mcp_config.json"]
 
 [allowlist]
 max_days = 90     # reject `expires` later than today + max_days
 max_entries = 10  # more entries than this fails the configuration
-warn_days = 14    # warn when an entry expires within this many days
 
 # Parameters several rule ids share (docs/adr/0005). `excluded_blocks`: marker pairs whose text (and one
 # trailing line ending) R1a, R1b and R1d do not count; R1c counts every byte an agent reads.
@@ -34,16 +45,17 @@ excluded_blocks = []   # list of { begin = "...", end = "..." }
 # `limits` lists replace as a whole: a repository config that sets one replaces the preset's list.
 #
 # R1a per-file bytes and R1b per-file lines: by path glob, the first matching entry of that id's
-# `limits` applies; a file that matches no entry has no limit. Claude Code asks for fewer than 200
-# lines per CLAUDE.md file (https://code.claude.com/docs/en/memory) and reads AGENTS.md when no
-# CLAUDE.md exists; guidance, not a point where text is dropped, so R1b is a warning. Claude Code's
-# per-file character limit is R1e.
+# `limits` wins. Antigravity caps each `.agents/rules/*.md` file at 24,000 bytes (default); `GEMINI.md`
+# 24,000 bytes and `R1b` 200-line limits (`AGENTS.md`, `CLAUDE.md`) are off by default and on in
+# `preset:strict`; Claude Code's per-file character limit is R1e.
 [rules.R1a]
 level = "error"
-limits = []   # list of { glob = "...", max_bytes = N }
+limits = [
+  { glob = "**/.agents/rules/*.md", max_bytes = 24000 },
+]
 
 [rules.R1b]
-level = "warn"
+level = "off"
 
 [[rules.R1b.limits]]
 glob = "**/AGENTS.md"
@@ -53,17 +65,19 @@ max_lines = 200
 glob = "**/CLAUDE.md"
 max_lines = 200
 
-# R1c combined bytes on a path: a file plus the files matching the same glob in its ancestor
-# directories, reported where the total first exceeds `max_bytes`; every entry applies. Codex reads
-# AGENTS.md from the root down to the working directory and stops adding files once they total 32 KiB
-# (`project_doc_max_bytes`, https://learn.chatgpt.com/docs/agent-configuration/agents-md): a hard
-# limit, so an error. A single file over the limit is reported the same way.
+# R1c combined bytes on a path: a file plus the active files matching `glob` or `globs` in its
+# ancestor directories, reported where the total first exceeds `max_bytes`; every entry applies.
+# With `globs`, an earlier glob shadows later ones in the same directory; with `codex_config = true`,
+# a positive `project_doc_max_bytes` in `.codex/config.toml` overrides `max_bytes`. Codex reads one of
+# AGENTS.override.md or AGENTS.md per directory from the root down to the working directory and stops
+# adding files once they total 32 KiB (`project_doc_max_bytes` by default).
 [rules.R1c]
 level = "error"
 
 [[rules.R1c.limits]]
-glob = "**/AGENTS.md"
+globs = ["**/AGENTS.override.md", "**/AGENTS.md"]
 max_bytes = 32768
+codex_config = true
 
 # R1d characters per line; `max_chars` is required once the level is not off.
 [rules.R1d]
@@ -78,9 +92,9 @@ level = "off"
 # CLAUDE.md and CLAUDE.local.md in a subdirectory, rules in a subdirectory's .claude/rules/, and
 # path-scoped rules (`paths` frontmatter) in the root .claude/rules/
 # (https://code.claude.com/docs/en/memory, "Claude ignores the end of my subdirectory CLAUDE.md").
-# Files loaded at launch are given whole. The limit depends on the context window, so a warning.
+# Files loaded at launch are given whole.
 [rules.R1e]
-level = "warn"
+level = "error"
 
 [[rules.R1e.limits]]
 glob = ".claude/CLAUDE.md"   # the project CLAUDE.md, loaded at launch: no limit
@@ -106,8 +120,8 @@ glob = "*/**/.claude/rules/**/*.md"
 max_chars = 40000
 
 # ---------------------------------------------------------------------------------------------
-# Rules other than R1a and R1c enter at `warn` (see CHANGELOG, "Graduated"). A repository raises a rule
-# with `level = "error"` in its own config once it is clean.
+# Rules other than `off` opt-ins run at `error` (error-only severity; see docs/adr/0011). A
+# repository turns off noisy rules or tightens limits in its own config.
 # ---------------------------------------------------------------------------------------------
 
 # R2 shape: section headings in order. `shapes` is empty here; a repository lists its own:
@@ -121,15 +135,16 @@ max_chars = 40000
 #   bullets_only = ["Invariants"]     # these sections hold only list items
 #   must_match = ["docs/spec/"]       # regexes that must match somewhere in the file
 [rules.R2]
-level = "warn"
+level = "error"
 shapes = []
 
 # R3a test names: a backticked name must be defined in a tracked test file of that language.
+# Off by default (can match snake_case config keys in prose); preset:strict sets error.
 [rules.R3a]
-level = "warn"
+level = "off"
 
 [[rules.R3a.test_defs]]
-name = 'Test[A-Z0-9_][A-Za-z0-9_]*'
+name = 'Test[A-Z][A-Za-z0-9_]*'
 definition = 'func (?:\([^)]*\)\s*)?{name}\('
 files = ["**/*_test.go"]
 
@@ -140,7 +155,7 @@ files = ["**/test_*.py", "**/*_test.py"]
 
 # R3b path references: heuristic, tried against the file's directory, its ancestors, the repo root
 # and `base_dirs` (entries may use `*`), also under `source_roots` and with `resolve_extensions`.
-# Off by default (heuristic); preset:strict sets warn.
+# Off by default (heuristic); preset:strict sets error.
 [rules.R3b]
 level = "off"
 base_dirs = []
@@ -162,7 +177,7 @@ check_bare_names = false    # a name without a directory (`schema.sql`) is not c
 #   glob = "modules/*/AGENTS.md"
 #   spec = "docs/modules/{1}.md"      # {1} = what the first `*` matched
 [rules.R3c]
-level = "warn"
+level = "error"
 specs = []
 ref_pattern = '§\s*(\d+(?:\.\d+)*)'
 heading_pattern = '^#{1,6}[ \t]+(?:§[ \t]*)?(\d+(?:\.\d+)*)(?![0-9])'
@@ -170,8 +185,8 @@ ignore_qualified = true   # `other-doc §3` points elsewhere and is skipped...
 ignore_before = []        # skip a reference when the text before it on the line matches one of these regexes
 plain_words = ["see", "spec", "specification", "section", "sections", "in", "per", "and", "or", "to", "at", "of", "the", "also", "cf", "ref"]  # ...unless the word before is one of these
 
-# R4a dated references (dates, issue numbers) and R4b narrative words.
-# Off by default (heuristic); preset:strict sets warn.
+# R4a dated references (dates, issue numbers).
+# Off by default (heuristic); preset:strict sets error.
 [rules.R4a]
 level = "off"
 date_patterns = ['(?<![0-9])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?![0-9])']
@@ -182,43 +197,23 @@ issue_patterns = [
 # Names that carry a date are not dates: a path, a file name, a date-prefixed slug (`2026-01-02-title`).
 ignore_token_patterns = ['/', '\.(?:md|txt|sql|go|ts|tsx|js|py|toml|ya?ml|json)\b', '(?:19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}-[A-Za-z]']
 
-[rules.R4b]
-level = "off"
-narrative_words = [
-  "currently", "recently", "previously", "formerly", "no longer", "used to", "for now",
-  "at the moment", "temporarily", "newly",
-  "目前", "最近", "近期", "暫時", "以前", "原本", "已改為", "已移除",
-]
-
-# R5a and R5b duplicates: identical lines (>= min_chars) in an ancestor and a descendant file (R5a,
-# on the descendant) or in other files (R5b). Always compares the full tracked set.
+# R5a ancestor duplicates: identical lines (>= min_chars) a descendant repeats from an ancestor
+# directory. Always compares the full tracked set.
 # `ancestor_pairs`: `same-name` counts only same-name files in ancestor directories (AGENTS.md and
 # sub/AGENTS.md, which one agent loads together); `any` also counts different names and files in one
-# directory. Other pairs are R5b. preset:strict sets `any` and turns R5b on at warn.
+# directory. preset:strict sets `any`.
 [shared.duplicates]
 ancestor_pairs = "same-name"
 min_chars = 40
 ignore_headings = true
 ignore_patterns = []
-exclude = []          # globs left out of the R5a/R5b comparison entirely
+exclude = []          # globs left out of the R5a comparison entirely
 
 [rules.R5a]
-level = "warn"
-
-[rules.R5b]
-level = "off"
-
-# R6 copied constants: candidates only, always warnings. Off by default (heuristic); preset:strict sets warn.
-[rules.R6]
-level = "off"
-candidate_patterns = [
-  '`[A-Za-z_][A-Za-z0-9_.]*\s*(?::=|=|:)\s*-?\d[0-9_.,]*[A-Za-z%]*`',
-  '\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b[ \t`=:]{1,6}[0-9]+',
-  '(?<![A-Za-z0-9])\d[0-9,_]*\s?(?:ms|seconds?|minutes?|hours?|days?|bytes|KB|MB|GB|秒|分鐘|小時|天|字元)(?![A-Za-z])',
-]
+level = "error"
 
 # C1 CLAUDE.md: `import-only` (one line, the import) or `forbid` (no CLAUDE.md at all).
-# Off by default (a convention of this tool, not an error in other repositories); preset:strict sets warn.
+# Off by default (a convention of this tool, not an error in other repositories); preset:strict sets error.
 [rules.C1]
 level = "off"
 mode = "import-only"
@@ -233,17 +228,17 @@ import_line = "@AGENTS.md"
 # `extends = ["preset:agentskills"]`, or turns single ids on with their level.
 # ---------------------------------------------------------------------------------------------
 [rules.S1]
-level = "warn"
+level = "error"
 
 [rules.S2]
-level = "warn"
+level = "off"
 
 [rules.S3]
-level = "warn"
+level = "error"
 max_chars = 1536   # Claude Code's default `skillListingMaxDescChars`; follow yours if you changed it
 
 [rules.S4]
-level = "warn"
+level = "error"
 
 [rules.S5]
 level = "off"
@@ -267,19 +262,19 @@ level = "off"
 level = "off"
 
 [rules.S12]
-level = "warn"
+level = "error"
 
 # S13: when Claude Code compacts a conversation it re-attaches each invoked skill but keeps only its
 # first 5,000 tokens (https://code.claude.com/docs/en/skills, "Skill content lifecycle"). The count
 # here is an estimate without a tokenizer (4 ASCII characters or 1 other character per token), so the
-# rule is off by default and a warning in preset:strict.
+# rule is off by default and an error in preset:strict.
 [rules.S13]
 level = "off"
 max_tokens = 5000
 
 # S14: a relative Markdown link in a SKILL.md body whose target is not a tracked file or directory.
 [rules.S14]
-level = "warn"
+level = "error"
 
 # ---------------------------------------------------------------------------------------------
 # P1 to P5: Claude Code rule files, the instruction files inside a `.claude/rules/` directory
@@ -288,20 +283,20 @@ level = "warn"
 # written. P4 `keys`: keys that are not `paths` but look like it (`Paths` in any case is always one).
 # ---------------------------------------------------------------------------------------------
 [rules.P1]
-level = "warn"
+level = "error"
 
 [rules.P2]
-level = "warn"
+level = "error"
 
 [rules.P3]
-level = "warn"
+level = "error"
 
 [rules.P4]
-level = "warn"
+level = "error"
 keys = ["path", "glob", "globs"]
 
 [rules.P5]
-level = "warn"
+level = "error"
 
 # ---------------------------------------------------------------------------------------------
 # H1 to H9: hooks in Claude Code settings files; M1 to M4: .mcp.json (docs/rules.md, "H1 to H9
@@ -309,22 +304,22 @@ level = "warn"
 # skip the file or an entry; optional fields are not checked, and of the other keys only H9's.
 # ---------------------------------------------------------------------------------------------
 [rules.H1]
-level = "warn"
+level = "error"
 
 [rules.H2]
-level = "warn"
+level = "error"
 
 [rules.H3]
-level = "warn"
+level = "error"
 
 [rules.H4]
-level = "warn"
+level = "error"
 
 [rules.H5]
-level = "warn"
+level = "error"
 
 [rules.H6]
-level = "warn"
+level = "error"
 
 # H7 and H8: the program a command hook names inside the project. `project_dir` lists the spellings
 # of the project directory a command may use; a repository whose hooks use another variable for the
@@ -334,10 +329,10 @@ level = "warn"
 project_dir = ["$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}"]
 
 [rules.H7]
-level = "warn"
+level = "error"
 
 [rules.H8]
-level = "warn"
+level = "error"
 
 # H9 `keys`: top-level keys that are not settings, each with the place where Claude Code reads it.
 # Not a list of every unknown key: only keys that work somewhere else and were measured to do
@@ -345,7 +340,7 @@ level = "warn"
 # names shipped keys it does not want reported. Only files named `settings.json` or
 # `settings.local.json` are read.
 [rules.H9]
-level = "warn"
+level = "error"
 ignore = []
 
 [rules.H9.keys]
@@ -360,52 +355,106 @@ mcpServers = "the project's `.mcp.json`"
 # globs of files in an agents directory that are not subagents.
 # ---------------------------------------------------------------------------------------------
 [rules.A1]
-level = "warn"
+level = "error"
 
 [rules.A2]
-level = "warn"
+level = "error"
 ignore = ["**/README.md"]
 
 [rules.A3]
-level = "warn"
+level = "error"
 
 [rules.A4]
-level = "warn"
+level = "error"
 
 [rules.A5]
-level = "warn"
+level = "error"
 
 # A6 and A7 share `[shared.agents]`. `tools`: the names a subagent's `tools` and `disallowedTools` may hold. The tools reference of Claude Code
-# (code.claude.com/docs/en/tools-reference, read 2026-11-14), plus `Task` (the old name of `Agent`),
+# (code.claude.com/docs/en/tools-reference, read 2026-12-06), plus `Task` (the old name of `Agent`),
 # `DesignSync` and `ReadMcpResourceDirTool`, which 2.1.325 accepts. `*` and `mcp__` names are never
 # reported. A repository that uses a tool this list lacks names it in `extend_tools`.
 [shared.agents]
 extend_tools = []
 tools = [
-    "Agent", "Artifact", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync",
-    "Edit", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob",
-    "Grep", "ListAgents", "ListMcpResourcesTool", "LSP", "Monitor", "NotebookEdit", "PowerShell",
+    "Agent", "Artifact", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "CronList",
+    "DesignSync", "Edit", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
+    "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "ListPlugins",
+    "ListSkills", "LSP", "Monitor", "NotebookEdit", "PowerShell", "propose_skills",
     "PushNotification", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "RemoteTrigger",
-    "ReportFindings", "ScheduleWakeup", "SendFeedback", "SendMessage", "SendUserFile",
-    "ShareOnboardingGuide", "Skill", "SubagentHandback", "Task", "TaskCreate", "TaskGet", "TaskList",
-    "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite", "ToolSearch", "WaitForMcpServers", "WebFetch",
-    "WebSearch", "Workflow", "Write",
+    "REPL", "ReportFindings", "ScheduleWakeup", "SearchPlugins", "SearchSkills", "SendFeedback",
+    "SendMessage", "SendUserFile", "ShareOnboardingGuide", "Skill", "SubagentHandback",
+    "SuggestPluginInstall", "SuggestSkills", "Task", "TaskCreate", "TaskGet", "TaskList",
+    "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite", "ToolSearch", "WaitForMcpServers",
+    "WebFetch", "WebSearch", "Workflow", "Write",
 ]
 
 [rules.A6]
-level = "warn"
+level = "error"
 
 [rules.A7]
-level = "warn"
+level = "error"
 
 [rules.M1]
-level = "warn"
+level = "error"
 
 [rules.M2]
-level = "warn"
+level = "error"
 
 [rules.M3]
-level = "warn"
+level = "error"
 
 [rules.M4]
-level = "warn"
+level = "error"
+
+# D1 to D4: reference doc size, line-length, and link checks (docs/rules.md, "D1 to D4 reference docs").
+# Enabled per repository via `[discover] docs_globs`; empty by default.
+# ---------------------------------------------------------------------------------------------
+[rules.D1]
+level = "error"
+max_bytes = 45000
+limits = []
+
+[rules.D2]
+level = "error"
+max_lines = 800
+limits = []
+
+[rules.D3]
+level = "error"
+max_chars = 1500
+limits = []
+
+[rules.D4]
+level = "error"
+
+# X1 to X4: Codex config.toml checks (docs/rules.md, "X1 to X4 Codex config").
+# ---------------------------------------------------------------------------------------------
+[rules.X1]
+level = "error"
+
+[rules.X2]
+level = "error"
+
+[rules.X3]
+level = "error"
+
+[rules.X4]
+level = "error"
+
+# G1 to G5: Antigravity hooks.json and mcp_config.json checks (docs/rules.md, "G1 to G5 Antigravity").
+# ---------------------------------------------------------------------------------------------
+[rules.G1]
+level = "error"
+
+[rules.G2]
+level = "error"
+
+[rules.G3]
+level = "error"
+
+[rules.G4]
+level = "error"
+
+[rules.G5]
+level = "error"

@@ -10,7 +10,6 @@ import os
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
 import helpers
 
@@ -65,7 +64,7 @@ class DirectiveFixTest(unittest.TestCase):
         r = run(root, "--fix")
         self.assertEqual(read(root, "sub/AGENTS.md"), text)  # --fix leaves unsafe fixes alone
         self.assertIn("1 more fix available with --unsafe-fixes", r.stderr)
-        self.assertIn("sub/AGENTS.md:1: warning: disable: directive for R1d suppresses nothing", r.stdout)
+        self.assertIn("sub/AGENTS.md:1: error: disable: directive for R1d suppresses nothing", r.stdout)
         r = run(root, "--fix", "--unsafe-fixes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(read(root, "sub/AGENTS.md"), directive("R5a -- copied on purpose") + dup)
@@ -126,7 +125,7 @@ class DirectiveFixTest(unittest.TestCase):
 
 class AllowlistFixTest(unittest.TestCase):
     def test_count_is_lowered_and_nothing_else_changes(self):
-        toml = "# exceptions\n" + entry(count=3).replace("count = 3", "count = 3  # was five") + "\n[rules.R2]\nlevel = \"warn\"\n"
+        toml = "# exceptions\n" + entry(count=3).replace("count = 3", "count = 3  # was five") + "\n[rules.R2]\nlevel = \"error\"\n"
         root = repo({"AGENTS.md": BIG}, toml)
         r = run(root, "--fix")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -333,14 +332,14 @@ class ModeTest(unittest.TestCase):
 
     def test_without_fix_nothing_is_written(self):
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and ".git" not in p.parts}
-        for args in ([], ["--format", "json"], ["--format", "sarif"], ["--warn-as-error"]):
+        for args in ([], ["--format", "json"], ["--format", "sarif"]):
             run(self.root, *args)
         after = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and ".git" not in p.parts}
         self.assertEqual(before, after)
 
     def test_diff_prints_and_does_not_write(self):
         r = run(self.root, "--diff")
-        self.assertEqual(r.returncode, 0, r.stderr)  # the exit code is the findings' (docs/adr/0004)
+        self.assertEqual(r.returncode, 1, r.stderr)  # the exit code is the findings' (docs/adr/0004)
         self.assertEqual(read(self.root, "AGENTS.md"), self.text)
         self.assertEqual(r.stdout, (
             "--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1,3 +1,2 @@\n # T\n"

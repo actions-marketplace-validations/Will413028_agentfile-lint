@@ -113,3 +113,9 @@ to say "these two are known, show me the third"; an override to `off` hides the 
 
 Cost: for a rule at `warn`, a stale or miscounted entry no longer fails CI unless `--warn-as-error`
 is given. That is the same cost the rule's own findings already have.
+
+## Amendment (0.12.0): remove R4b
+
+[ADR 0010](0010-remove-r4b-narrative-words.md) removes R4b because a word list cannot tell historical
+narration from a valid current rule. R4 and `rot` stay retired and now name R4a only; R4b and
+`narrative-words` fail the configuration with a message saying to delete them.

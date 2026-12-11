@@ -17,15 +17,15 @@ from .allowlist import RULE_ID
 from .errors import ConfigError, check_keys, expect_str, expect_str_list, require_keys
 from .finding import Finding
 
-LOWER = ("warn", "off")  # the levels of an entry without `raise`
-RAISE = ("error", "warn")  # the levels of an entry with `raise = true`
-_RANK = {"error": 2, "warn": 1, "off": 0}
+LOWER = ("off",)  # the level of an entry without `raise`
+RAISE = ("error",)  # the level of an entry with `raise = true`
+_RANK = {"error": 1, "off": 0}
 
 
 @dataclass(frozen=True)
 class Override:
     paths: tuple[str, ...]
-    rules: tuple[tuple[str, str], ...]  # (rule id, level): warn | off, or error | warn when raise_
+    rules: tuple[tuple[str, str], ...]  # (rule id, level): off, or error when raise_
     reason: str
     source: str  # the config file (or preset) the entry is written in
     index: int  # its position in that file
@@ -57,13 +57,15 @@ def parse(raw: Any, known_rules: set[str]) -> list[Override]:
         allowed = RAISE if raise_ else LOWER
         rules = item["rules"]
         if not isinstance(rules, dict) or not rules:
-            raise ConfigError(f"{where}.rules: expected a table of rule = \"{allowed[0]}\" | \"{allowed[1]}\"")
+            raise ConfigError(f'{where}.rules: expected a table of rule = "{allowed[0]}"')
         for rule, level in rules.items():
             if rule not in known_rules:
                 raise ConfigError(f"{where}.rules: unknown rule {rule!r} (only rules with a [rules] table)")
+            if level == "warn":
+                raise ConfigError(f'{where}.rules.{rule}: "warn" was removed in 0.15.0; use "error" or "off"')
             if level not in allowed:
                 hint = "an entry with raise = true only raises" if raise_ else "an override only lowers unless raise = true"
-                raise ConfigError(f"{where}.rules.{rule}: expected \"{allowed[0]}\" or \"{allowed[1]}\" ({hint})")
+                raise ConfigError(f'{where}.rules.{rule}: expected "{allowed[0]}" ({hint})')
         reason = expect_str(item["reason"], f"{where}.reason")
         out.append(Override(tuple(paths), tuple(rules.items()), reason, source, index, direct, raise_))
     return out
@@ -106,7 +108,7 @@ def stale(overrides: list[Override], present: set[str], root: Path) -> list[Find
                 out.append(Finding(
                     _display(o.source, root), 0, RULE_ID,
                     f"overrides[{o.index}]{origin}: glob {glob!r} matches no analyzed file; {fix}",
-                    level="warn",
+                    level="error",
                 ))
     return out
 

@@ -61,7 +61,7 @@ class FileTest(unittest.TestCase):
     def test_invalid_json(self):
         found, doc = lint({MCP: '{\n  "mcpServers": {\n'})
         self.assertEqual([r for _, _, r in found], ["M1"])
-        self.assertEqual(doc["findings"][0]["level"], "warning")
+        self.assertEqual(doc["findings"][0]["level"], "error")
 
     def test_top_level_not_an_object(self):
         self.assertEqual(rules_of("[]"), ["M1"])
@@ -119,7 +119,7 @@ class FamilyTest(unittest.TestCase):
         doc = json.loads(run_new(root, "config", "--format", "json").stdout)
         self.assertEqual(doc["discover"]["mcp_globs"], [".mcp.json"])
         self.assertEqual(doc["discover"]["extend_mcp_globs"], [])
-        self.assertEqual([doc["rules"][f"M{i}"] for i in range(1, 5)], [{"level": "warn"}] * 4)
+        self.assertEqual([doc["rules"][f"M{i}"] for i in range(1, 5)], [{"level": "error"}] * 4)
 
     def test_a_file_named_on_the_command_line_triggers_the_run(self):
         root = make_repo({"AGENTS.md": "ok\n", MCP: "{"})

@@ -23,10 +23,8 @@ class DateInjectionTest(unittest.TestCase):
                 self.assertEqual(self.run_at(day), first)
 
     def test_output_follows_the_injected_date(self):
-        self.assertEqual(self.run_at("2026-01-15")[0:2], (0, ""))               # 54 days: silent
-        code, out, _ = self.run_at("2026-03-01")                               # 9 days: warn
-        self.assertEqual(code, 0)
-        self.assertIn("AGENTS.md: warning: allowlist: entry for R1d expires in 9 days", out)
+        self.assertEqual(self.run_at("2026-01-15")[0:2], (0, ""))               # valid: silent
+        self.assertEqual(self.run_at("2026-03-01")[0:2], (0, ""))               # still valid: no expiry warning
         code, out, _ = self.run_at("2026-03-11")                               # expired
         self.assertEqual(code, 1)
         self.assertIn("AGENTS.md: error: allowlist: entry for R1d expired on 2026-03-10", out)

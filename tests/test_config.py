@@ -1,6 +1,5 @@
 import json
 import unittest
-from pathlib import Path
 
 import helpers
 from agentfile_lint import config
@@ -37,6 +36,28 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("R99", r.stderr)
 
+    def test_removed_r4b_fails_wherever_an_id_is_accepted(self):
+        for text in (
+            "[rules.R4b]\nlevel = 'off'\n",
+            "[[overrides]]\npaths = ['AGENTS.md']\nrules = { R4b = 'off' }\nreason = 'old'\n",
+            "[[allowlist.entries]]\nrule = 'R4b'\npath = 'AGENTS.md'\ncount = 1\nreason = 'old'\nexpires = 2026-07-01\n",
+        ):
+            r = run(text)
+            self.assertEqual(r.returncode, 2, text)
+            self.assertIn("R4b (narrative-words) was removed in 0.12.0", r.stderr)
+            self.assertIn("docs/adr/0010", r.stderr)
+
+    def test_warn_level_is_rejected_with_0_15_message(self):
+        r = run("[rules.R1d]\nlevel = 'warn'\n")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("0.15.0", r.stderr)
+
+    def test_old_narrative_keys_under_r4a_name_the_removal(self):
+        for key in ("narrative_level = 'off'", "narrative_words = []"):
+            r = run(f"[rules.R4a]\n{key}\n")
+            self.assertEqual(r.returncode, 2, key)
+            self.assertIn("which 0.12.0 removed" if "level" in key else "removed in 0.12.0 with R4b", r.stderr)
+
     def test_unknown_tier_key_fails(self):
         r = run("[rules.R1a.max_bytes]\nroots = 5\n")
         self.assertEqual(r.returncode, 2)
@@ -59,12 +80,12 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("AGENTS.md: error: R1a: file is 120 bytes, limit 100", r.stdout)
 
-    def test_levels_warn_and_off(self):
+    def test_levels_error_and_off(self):
         files = {"AGENTS.md": "y" * 600 + "\n"}
-        warn = helpers.make_repo({**files, ".agentfile-lint.toml": "[rules.R1d]\nlevel = 'warn'\nmax_chars = 500\n"})
-        r = helpers.run_new(warn)
-        self.assertEqual((r.returncode, r.stderr), (0, ""))
-        self.assertIn("AGENTS.md:1: warning: R1d: line is 600 characters, limit 500", r.stdout)
+        err = helpers.make_repo({**files, ".agentfile-lint.toml": "[rules.R1d]\nlevel = 'error'\nmax_chars = 500\n"})
+        r = helpers.run_new(err)
+        self.assertEqual((r.returncode, r.stderr), (1, ""))
+        self.assertIn("AGENTS.md:1: error: R1d: line is 600 characters, limit 500", r.stdout)
         off = helpers.make_repo({**files, ".agentfile-lint.toml": "[rules.R1d]\nlevel = 'off'\nmax_chars = 500\n"})
         r = helpers.run_new(off)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
@@ -86,14 +107,14 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
 
     def test_list_rules_shows_effective_levels(self):
-        root = helpers.make_repo({"AGENTS.md": "ok\n", ".agentfile-lint.toml": "[rules.R1c]\nlevel = 'warn'\n"})
+        root = helpers.make_repo({"AGENTS.md": "ok\n", ".agentfile-lint.toml": "[rules.R1c]\nlevel = 'off'\n"})
         r = helpers.run_new(root, "--list-rules")
         self.assertEqual(r.returncode, 0)
-        self.assertRegex(r.stdout, r"(?m)^R1c  warn +path-bytes:")
+        self.assertRegex(r.stdout, r"(?m)^R1c  off +path-bytes:")
         self.assertRegex(r.stdout, r"(?m)^R1a  error +file-bytes:")
 
     def test_legacy_config_name_fails_with_rename_hint(self):
-        root = helpers.make_repo({"AGENTS.md": "ok\n", ".instruction-lint.toml": "[rules.R1]\nlevel = 'warn'\n"})
+        root = helpers.make_repo({"AGENTS.md": "ok\n", ".instruction-lint.toml": "[rules.R1]\nlevel = 'error'\n"})
         for args in ((), ("--list-rules",), ("config",), ("check-pins",)):
             r = helpers.run_new(root, *args)
             self.assertEqual(r.returncode, 2, args)
@@ -124,11 +145,11 @@ class ConfigTest(unittest.TestCase):
             "duplicates": {"ancestor_pairs": "same-name", "min_chars": 40, "ignore_headings": True, "ignore_patterns": [], "exclude": []},
             "hooks": {"project_dir": ["$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}"]},
         })
-        self.assertEqual(list(doc["rules"]), sorted(["R1a", "R1b", "R1c", "R1d", "R1e", "R2", "R3a", "R3b", "R3c", "R4a", "R4b", "R5a", "R5b", "R6", "C1"]
+        self.assertEqual(list(doc["rules"]), sorted(["R1a", "R1b", "R1c", "R1d", "R1e", "R2", "R3a", "R3b", "R3c", "R4a", "R5a", "C1"]
                                                     + [f"S{i}" for i in range(1, 15)] + [f"H{i}" for i in range(1, 10)]
                                                     + [f"P{i}" for i in range(1, 6)] + [f"A{i}" for i in range(1, 8)]
-                                                    + [f"M{i}" for i in range(1, 5)]))
-        self.assertEqual(doc["rules"]["R5b"], {"level": "off"})
+                                                    + [f"M{i}" for i in range(1, 5)] + ["D1", "D2", "D3", "D4"]
+                                                    + [f"X{i}" for i in range(1, 5)] + [f"G{i}" for i in range(1, 6)]))
 
     def test_shared_merges_key_by_key_through_extends(self):
         root = helpers.make_repo({
@@ -147,7 +168,7 @@ def effective(files: dict[str, str], *args: str) -> dict:
     return json.loads(r.stdout)
 
 
-STRICT_IDS = ("R3b", "R4a", "R4b", "R5b", "R6", "C1")
+STRICT_IDS = ("R3b", "R4a", "C1")
 
 
 class ExtendsDefaultAtRootTest(unittest.TestCase):
@@ -162,7 +183,7 @@ class ExtendsDefaultAtRootTest(unittest.TestCase):
         for team in (self.TEAM, "extends = ['preset:default']\n" + self.TEAM):
             with self.subTest(team=team):
                 doc = effective({"team.toml": team, ".agentfile-lint.toml": "extends = ['preset:strict', 'team.toml']\n"})
-                self.assertEqual([doc["rules"][i]["level"] for i in STRICT_IDS], ["warn"] * len(STRICT_IDS))
+                self.assertEqual([doc["rules"][i]["level"] for i in STRICT_IDS], ["error"] * len(STRICT_IDS))
                 self.assertEqual(doc["rules"]["R1b"]["level"], "error")
                 self.assertEqual(doc["shared"]["duplicates"]["ancestor_pairs"], "any")
 
@@ -170,8 +191,7 @@ class ExtendsDefaultAtRootTest(unittest.TestCase):
         for order in ("'preset:strict', 'preset:agentskills'", "'preset:agentskills', 'preset:strict'"):
             with self.subTest(order=order):
                 doc = effective({".agentfile-lint.toml": f"extends = [{order}]\n"})
-                self.assertEqual(doc["rules"]["R4b"]["level"], "warn")
-                self.assertEqual(doc["rules"]["S11"]["level"], "warn")
+                self.assertEqual(doc["rules"]["S11"]["level"], "error")
 
     def test_a_later_file_does_not_reset_keys_an_earlier_one_set(self):
         base = "[discover]\nglobs = ['AGENTS.md']\n[allowlist]\nmax_entries = 30\n"
@@ -181,10 +201,9 @@ class ExtendsDefaultAtRootTest(unittest.TestCase):
         self.assertEqual(doc["allowlist"]["max_entries"], 30)
 
     def test_later_entries_still_win(self):
-        doc = effective({"off.toml": "[rules.R4b]\nlevel = 'off'\n",
+        doc = effective({"off.toml": "[rules.R4a]\nlevel = 'off'\n",
                          ".agentfile-lint.toml": "extends = ['preset:strict', 'off.toml']\n"})
-        self.assertEqual(doc["rules"]["R4b"]["level"], "off")
-        self.assertEqual(doc["rules"]["R4a"]["level"], "warn")
+        self.assertEqual(doc["rules"]["R4a"]["level"], "off")
 
     def test_any_config_loads_alone_on_the_default(self):
         # A shared file given with --config, and a root that writes `extends = []`, both get the default.

@@ -48,9 +48,9 @@ class QuietTest(unittest.TestCase):
         files = {"AGENTS.md": "---\nglobs: x\npaths: 5\n---\n\nRules.\n", ".claude/CLAUDE.md": "---\npaths: 5\n---\n\nRules.\n"}
         self.assertEqual(lint(files)[0], [])
 
-    def test_rules_do_not_fail_the_run_by_default(self):
+    def test_rules_fail_the_run_by_default(self):
         found, _, r = lint(rule("paths: 5\n"))
-        self.assertEqual((found, r.returncode), ([(RULE, 2, "P2")], 0))
+        self.assertEqual((found, r.returncode), ([(RULE, 2, "P2")], 1))
 
 
 class YamlTest(unittest.TestCase):

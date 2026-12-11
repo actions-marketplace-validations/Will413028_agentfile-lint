@@ -44,8 +44,8 @@ class LoadedTest(unittest.TestCase):
                  "docs/agents/guide.md": "# guide\n", "pkg/.claude/agents/dev.md": "---\nname: dev\n---\n"}
         self.assertEqual(lint(files)[0], [(".claude/agents/team/deep/qa.md", None, "A2"), ("pkg/.claude/agents/dev.md", 1, "A4")])
 
-    def test_findings_are_warnings(self):
-        self.assertEqual(lint({AGENT: "# plain\n"})[2].returncode, 0)
+    def test_findings_are_errors(self):
+        self.assertEqual(lint({AGENT: "# plain\n"})[2].returncode, 1)
 
 
 class NotLoadedTest(unittest.TestCase):

@@ -103,7 +103,7 @@ def main(argv: list[str]) -> int:
         if cfg_path is None:
             cfg_path = config_mod.default_config_path(root)
         import datetime
-        cfg = config_mod.load(cfg_path, datetime.date.today())
+        cfg = config_mod.load(cfg_path, datetime.datetime.now(datetime.timezone.utc).date())
     except (ConfigError, discover.DiscoverError) as exc:
         sys.stderr.write(f"agentfile-lint: {exc}\n")
         return 2

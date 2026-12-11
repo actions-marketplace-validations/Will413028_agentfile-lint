@@ -13,7 +13,7 @@ locally and in CI does.
   third-party code is PyYAML's pure-Python part, vendored unchanged in `agentfile_lint/_yaml/` for
   frontmatter and used only through `frontmatter.py` with `SafeLoader` (docs/adr/0007).
 - The local hook and CI run the same program, the same rules, the same version.
-- Three levels per rule: `error` (blocks), `warn` (prints), `off`.
+- Two levels per rule: `error` (fails run, exit 1) and `off`. Warnings were removed in 0.15.0 (docs/adr/0011).
 - Debt exceptions are time-boxed: every allowlist entry has a reason and an expiry date, and the
   list can only shrink. Permanent path scopes (`[[overrides]]`) live in the config with a required
   reason and can only lower a level.
@@ -42,7 +42,7 @@ the `vendor` subcommand writes its copy.
 
 - Rules are data: a rule module reads parameters, and repo-specific behaviour is never a
   branch in code. Differences between repositories are config values.
-- One rule id is one check with one level. A module may report several ids (R1a to R1e, R4a and R4b,
+- One rule id is one check with one level. A module may report several ids (R1a to R1e, R4a,
   R5a and R5b) from one computation; parameters those ids share live in `[shared.<group>]`, the rest
   in `[rules.<id>]` (docs/adr/0005).
 - Layers: `preset:default` is applied once, first, under the file the run loads (or alone when there
@@ -54,7 +54,7 @@ the `vendor` subcommand writes its copy.
   Two lists concatenate along the `extends` chain instead, parents first: `[[overrides]]`, because
   replacing them would silently drop the overrides of the config a file extends (a child removes an
   inherited glob with an `unset` entry, see Overrides), and the `discover.extend_*` lists
-  (`extend_globs`, `extend_skill_globs`, `extend_agents_globs`, `extend_hooks_globs`, `extend_mcp_globs`), each of which adds
+  (`extend_globs`, `extend_skill_globs`, `extend_agents_globs`, `extend_hooks_globs`, `extend_mcp_globs`, `extend_docs_globs`, `extend_codex_globs`, `extend_agy_hooks_globs`, `extend_agy_mcp_globs`), each of which adds
   to its family's glob list the way ruff's `extend-select` adds to `select` (a child that replaces
   `globs` keeps every inherited `extend_globs`). The shipped presets carry no overrides: a path scope belongs to one
   repository's layout.
@@ -93,6 +93,10 @@ Each rule module checks one family of files, and each family has its own glob li
 | agents | `discover.agents_globs`, `discover.extend_agents_globs` | `.md` under `.claude/agents/` at any depth | A1 to A7 |
 | hooks | `discover.hooks_globs`, `discover.extend_hooks_globs` | `**/.claude/settings.json`, `**/.claude/settings.local.json` | H1 to H9 |
 | mcp | `discover.mcp_globs`, `discover.extend_mcp_globs` | `.mcp.json` (root only) | M1 to M4 |
+| docs | `discover.docs_globs`, `discover.extend_docs_globs` | `[]` (opt-in) | D1 to D4 |
+| codex | `discover.codex_globs`, `discover.extend_codex_globs` | `**/.codex/config.toml` | X1 to X4 |
+| agy_hooks | `discover.agy_hooks_globs`, `discover.extend_agy_hooks_globs` | `**/.agents/hooks.json`, `**/.agent/hooks.json` | G1 to G3 |
+| agy_mcp | `discover.agy_mcp_globs`, `discover.extend_agy_mcp_globs` | `**/.agents/mcp_config.json`, `**/.agents/plugins/*/mcp_config.json` | G4 to G5 |
 
 Rules of one family never see the files of another: R2 to R6 do not run on `SKILL.md`, and R5a does
 not compare a `SKILL.md` with the `AGENTS.md` above it (one is loaded on demand, the other whenever an
@@ -115,8 +119,7 @@ family's globs or is the config file. Hooks therefore use `pass_filenames: false
 Trigger scope: R3a, R3b and R3c depend on test files, source and docs, not only on instruction files,
 so a hook or workflow must not filter by instruction-file paths. The pre-commit hook sets
 `always_run: true` and has no `files:`; lefthook and CI examples carry no path filters. Run on every
-commit and push; cross-file rules read the whole tracked set. Add a weekly `schedule` in CI so allowlist
-expiry warnings appear without commits.
+commit and push; cross-file rules read the whole tracked set. Add a weekly `schedule` in CI so expired allowlist entries are caught without commits.
 
 ## Rules R1a to R1e: size
 
@@ -128,13 +131,16 @@ per-file lines (`file-lines`), `R1c` combined bytes on a path (`path-bytes`), `R
   entry whose glob matches the path applies, and a file that matches no entry has no limit. Globs use
   the matcher of R2 shapes and R3c specs: `*` and `?` never cross `/`, `**/` matches zero or more
   directories. Depth tiers are written as globs: `AGENTS.md`, `*/AGENTS.md`, `**/AGENTS.md`.
-- `R1c.limits`: `{glob, max_bytes}` entries for the combined size of a file and the files matching the
-  same glob in its strict ancestor directories; every entry applies (unlike R1a and R1b).
+- `R1c.limits`: `{glob, max_bytes, codex_config?}` or `{globs, max_bytes, codex_config?}` entries for the combined size of a file
+  and the active matching files in its strict ancestor directories; every entry applies (unlike R1a
+  and R1b). When `globs` is an ordered list, earlier globs shadow later ones in the same directory.
+  When `codex_config = true` and `.codex/config.toml` defines a positive integer `project_doc_max_bytes`,
+  that value overrides `max_bytes`.
   Sizes are the bytes on disk, as the agent reads them: `excluded_blocks` and CRLF are not discounted.
   The finding is on the file where the total first exceeds the limit; files below it are not reported
-  again, and a single file over the limit is reported the same way. The glob is meant to match one file
-  per directory (`**/AGENTS.md`); Codex also loads `AGENTS.override.md` or fallback names instead of
-  AGENTS.md, which the default does not model (revisit when an issue reports such a repository).
+  again, and a single file over the limit is reported the same way. The default shares one 32 KiB
+  budget (or `.codex/config.toml` `project_doc_max_bytes`) across `**/AGENTS.override.md` and `**/AGENTS.md` (with `AGENTS.override.md` shadowing
+  `AGENTS.md` in the same directory); `project_doc_fallback_filenames` is not modeled in the default.
 - `R1d.max_chars`: per-line limit in characters, required when R1d is not `off`.
 - `R1e.limits` (`{glob, max_chars, frontmatter_key}`, `glob` required): ordered like R1a, first match
   wins. An entry without `max_chars` sets no limit for the files it matches; an entry with
@@ -142,20 +148,21 @@ per-file lines (`file-lines`), `R1c` combined bytes on a path (`path-bytes`), `R
   top-level key, so a later entry may apply instead. The count is Claude Code's for its per-file limit:
   code points of the text on disk (a CR counts) without the frontmatter and block-level HTML comments,
   trimmed with JavaScript's whitespace set (docs/rules.md, R1e).
-- Default preset: only limits an agent's documentation states. R1c at `error`: AGENTS.md files on one
-  path that total over 32768 bytes; Codex reads AGENTS.md from the root down to the working directory
-  and stops adding files at 32 KiB in total (`project_doc_max_bytes`,
-  https://learn.chatgpt.com/docs/agent-configuration/agents-md). R1b at `warn`: `**/AGENTS.md` and
-  `**/CLAUDE.md` over 200 lines; Claude Code asks for fewer than 200 lines per CLAUDE.md file and reads
-  AGENTS.md when there is no CLAUDE.md (https://code.claude.com/docs/en/memory). R1e at `warn`: a
+- Default preset: R1c at `error`: `AGENTS.override.md`
+  and `AGENTS.md` files on one path (with `AGENTS.override.md` shadowing `AGENTS.md` in the same
+  directory) that total over `32768` bytes (or `.codex/config.toml` `project_doc_max_bytes`); Codex reads them from the root down to the working directory
+  and stops adding files at that limit in total (https://learn.chatgpt.com/docs/agent-configuration/agents-md).
+  R1a at `error`: `**/.agents/rules/*.md` over 24,000 bytes (Antigravity truncates each rule file over 24,000 bytes; `**/GEMINI.md` 24,000 bytes is added in `preset:strict`).
+  R1b (`**/AGENTS.md`, `**/CLAUDE.md` over 200 lines) is `off` by default and `error` in `preset:strict` (Claude Code asks for fewer than 200 lines per file but does not truncate there).
+  R1e at `error`: a
   file Claude Code loads on demand (CLAUDE.md and CLAUDE.local.md in a subdirectory, a subdirectory's
   `.claude/rules/`, path-scoped rules in the root `.claude/rules/`) over 40,000 characters, where it
-  gives Claude only the start of the file with a 200K context; the limit grows with a 1M context, so
-  a warning. R1a at `error` with no limits, R1d `off`. Every default error must point to such a hard limit
-  (docs/adr/0003).
+  gives Claude only the start of the file with a 200K context. R1d `off`.
+  Every default error must point to such a hard limit (docs/adr/0003).
 - Old ids, aliases and keys (`R1`, `size`, `bytes_level`, `lines_level`, `path_limits`,
   `max_line_chars`, the old `max_bytes` tier table) fail the configuration with a message naming what
-  replaces them.
+  replaces them. R4b and `narrative-words` (removed in 0.12.0, ADR 0010), and R5b and R6 (removed in
+  0.15.0, ADR 0011) fail the same way; the retired R4 and `rot` group ids now name R4a only.
 - `[shared.size] excluded_blocks`: marker pairs; the text from a begin marker through the end marker
   (and one trailing LF, CRLF or CR) does not count toward R1a, R1b or R1d (a line wholly inside a block
   is never reported). It does not apply to R1c or R1e. The split is deliberate: a single-file limit is the
@@ -173,13 +180,12 @@ per-file lines (`file-lines`), `R1c` combined bytes on a path (`path-bytes`), `R
   compares R1a to R1d with the checker they replaced and lists the deliberate differences (CRLF bytes,
   line numbers after a block; docs/adr/0004).
 
-## Rules R2 to R6 and C1
+## Rules R2 to R5a and C1
 
-The default preset runs only objective checks: R2, R3a, R3c and R5a (same-name ancestor pairs) at
-`warn`; R3b, R4a, R4b, R5b and R6 guess and C1 checks a convention, so they are `off` and
-`preset:strict` turns them on at `warn`, with R5a and R5b on any pair (docs/adr/0003). New rules enter at `warn` (see Versioning);
-the severity named below is what a repository gets with `level = "error"`. Each rule reads its parameters from the config, and the
-preset documents every key. Cross-file rules (`check_repo`) always see the full tracked set.
+The default preset runs only objective checks that prevent dropped instructions, broken links, or skipped config files: R2, R3c and R5a (same-name ancestor pairs) at `error`, while R1b, R3a, S2, R3b, R4a and C1 are `off` by default and turned on at `error` in `preset:strict` (with R5a on any pair, and `S2` also on in `preset:agentskills`; docs/adr/0003, docs/adr/0011).
+R5b (`sibling-duplicates`) and R6 (`constants`) were removed in 0.15.0 (docs/adr/0011).
+Each rule reads its parameters from the config, and the preset documents every key. Cross-file rules
+(`check_repo`) always see the full tracked set.
 Fenced code blocks and HTML comments are ignored by every text rule.
 
 - R2 shape: per glob (first match wins), `sections` must be the file's headings of `heading_level`,
@@ -189,69 +195,65 @@ Fenced code blocks and HTML comments are ignored by every text rule.
 - R3a test names: a backticked token that fully matches a `test_defs[].name` regex must be defined in a
   tracked file matching `files`, found with the `definition` template (`{name}` is the placeholder).
   A language with no matching tracked file is skipped. Presets: Go `func TestX(`, Python `def test_x(`.
-- R3b path references (heuristic, `warn` by design): a backticked path-like token is tried against the
+- R3b path references (heuristic, `off` by default, `error` in `preset:strict`): a backticked path-like
+  token is tried against the
   file's directory and every ancestor, the repo root, the `base_dirs` (entries may contain `*`), each
   also under `source_roots` and with `resolve_extensions`. Existence means a tracked file or the
   directory of one. Skipped: spaces and `<>*{}$=|()[]?`, URLs, `@`/`~`/`-`/`/` prefixes, matches of
   `ignore_patterns`, lines with an `ignore_negated_words` word, and bare file names unless
   `check_bare_names`. On twelve popular public repositories with no config, 18 of the 19 sampled
   findings that could be judged were false positives (external or placeholder paths, paths relative to each
-  package), so it is `off` by default and `warn` in `preset:strict`.
+  package), so it is `off` by default and `error` in `preset:strict`.
 - R3c spec references: `specs` maps instruction files to a spec document (`{1}` is what the glob's first
   `*` matched); each `ref_pattern` match must match a numbered heading (`heading_pattern`; a heading
   2.1 also makes section 2 valid). Skipped: references qualified by an ASCII word other than
   `plain_words` (`other-doc §3`) and text matched by `ignore_before`. Empty `specs` means inactive.
 - R4a dated references (`dated-refs`): dates (ISO, `date_patterns`) and issue references
-  (`issue_patterns`). R4b narrative words (`narrative-words`): `narrative_words`. A match inside a
-  token that has a path separator, a file extension or a date-prefixed slug is a name, not a date
+  (`issue_patterns`). A match inside a token that has a path separator, a file extension or a date-prefixed slug is a name, not a date
   (`ignore_token_patterns`, R4a).
-- R5a and R5b duplicates (`ancestor-duplicates`, `sibling-duplicates`): lines of at least `min_chars`
+- R5a duplicates (`ancestor-duplicates`): lines of at least `min_chars`
   characters, compared after collapsing whitespace and removing a list marker; headings and table
-  rules are skipped. Both read `[shared.duplicates]` (`ancestor_pairs`, `min_chars`,
-  `ignore_headings`, `ignore_patterns`). The same line in a file and in an ancestor file is R5a,
+  rules are skipped. Reads `[shared.duplicates]` (`ancestor_pairs`, `min_chars`,
+  `ignore_headings`, `ignore_patterns`, `exclude`). The same line in a file and in an ancestor file is R5a,
   reported on the descendant. `ancestor_pairs = "same-name"` (default) counts only a file with the same
   name in a strict ancestor directory, the pair one agent loads together (Codex reads AGENTS.md from
   the root down to the working directory, Claude Code CLAUDE.md from the working directory up); `any`
-  (strict) also counts different names and two files in one directory. Every other pair is R5b
-  (default `off`, strict `warn`). Files are grouped once: a line that matches an ancestor is not also
-  reported as a sibling duplicate, even with R5a `off`. Exact matches only. Always the full set (a
-  partial view would pass locally and fail in CI).
-- R6 constants: candidate patterns for values copied from code; findings are always warnings.
+  (strict) also counts different names and two files in one directory. Exact matches only. Always the
+  full set (a partial view would pass locally and fail in CI).
 - C1 CLAUDE.md: any tracked file named `CLAUDE.md`, whatever `discover.globs` says. `import-only`:
   exactly one non-blank line, `import_line`, and an AGENTS.md next to it; a symlink to that AGENTS.md
   counts as the import. `forbid`: must not exist (a symlink included).
 
-Each rule id has one level, and every finding of that id is reported at it (docs/adr/0005); R6 is
-the exception, its findings are always warnings.
+Each rule id has one level (`error` or `off`), and every finding of that id is reported at `error`
+(docs/adr/0005, docs/adr/0011).
 
 ## Overrides
 
 Each entry: `paths` (globs), `rules` (rule id or alias -> level), `reason`, optional `raise`
 (docs/adr/0004, docs/adr/0006).
 
-- An override changes levels only, never rule parameters. Without `raise` it only lowers (`warn` or
-  `off`; `error` fails the configuration). With `raise = true` it only raises (`error` or `warn`; `off`
+- An override changes levels only, never rule parameters. Without `raise` it only lowers (`off`;
+  `error` fails the configuration). With `raise = true` it only raises (`error`; `off`
   fails), from `off` too: the rule then runs, and its findings on the other files stay at the rule level
-  (dropped when that is `off`). For one file and one rule: when a lowering entry matches, the lowest of
-  the rule level and the matching lowering entries applies, whatever raising entries match (lowering
-  wins); otherwise the highest of the rule level and the matching raising entries. Entry order does not
-  matter. `E0`, `allowlist` and `disable` cannot be overridden.
+  (dropped when that is `off`). For one file and one rule: when a lowering entry matches, `off` applies
+  whatever raising entries match (lowering wins); otherwise `error` applies if a raising entry matches.
+  Entry order does not matter. `E0`, `allowlist` and `disable` cannot be overridden.
 - An entry `{ unset = [globs], reason }` (no other keys) removes those globs from the overrides the
   file inherits through `extends`; an inherited entry left with no glob is dropped. A glob that is in no
   inherited entry fails the configuration. It does not touch the file's own entries. When one config
   is inherited through two `extends` branches, a glob stays while any branch still inherits it.
 - It applies to the findings reported on the files it matches; those files stay in the input of
-  cross-file rules (R1c still counts them, R5a and R5b still compare them), so a finding on a file
+  cross-file rules (R1c still counts them, R5a still compares them), so a finding on a file
   outside the paths is still reported.
 - Overrides run before the allowlist: an allowlist entry for a finding an override drops is no longer
   needed.
-- Each glob of an entry (after `unset`) must match an analyzed file of any family; otherwise a warning
-  (rule `allowlist`, whole file, on the config file that wrote the entry: repo-relative inside the
+- Each glob of an entry (after `unset`) must match an analyzed file of any family; otherwise an `error`
+  finding (rule `allowlist`, whole file, on the config file that wrote the entry: repo-relative inside the
   repository, as given outside it, naming `overrides[i]` by its index in that file). An entry reached
   through `extends` says `(inherited through extends)` and points at `unset`: a shared config serves
   repositories that do not all have every path, and each one removes what it does not have.
 - A same-directory alias (a `CLAUDE.md` symlink to `AGENTS.md`) is not analyzed, so an override names
-  the target file; a glob that matches only the alias gets the stale warning.
+  the target file; a glob that matches only the alias gets the stale `allowlist` error.
 
 ## Allowlist
 
@@ -260,17 +262,14 @@ Each entry: `rule`, `path`, `count`, `reason`, `expires` (docs/adr/0005).
 - `count` (required, an integer of at least 1) is the number of findings of that rule in that file the
   entry accepts. With n findings of that rule in that file after overrides:
   - n = count: a live entry suppresses all of them.
-  - n > count: none is suppressed, and a note reports that the entry expected `count` and found n.
-  - 0 < n < count: all are suppressed, and a note asks to lower `count` to n.
-  - n = 0 (the file does not violate the rule, or is not an analyzed file): a note, no longer needed.
-- Expired (`expires` before today): a note, and the findings are not suppressed. An entry that
+  - n > count: none is suppressed, and a finding reports that the entry expected `count` and found n.
+  - 0 < n < count: all are suppressed, and a finding asks to lower `count` to n.
+  - n = 0 (the file does not violate the rule, or is not an analyzed file): a finding, no longer needed.
+- Expired (`expires` before today): a finding, and the findings are not suppressed. An entry that
   expires today is still live.
-- The level of those notes is the level of the entry's rule on that path after overrides, so an entry
-  is never stricter than the rule it excepts; `off` gives `warn`, and so does R6, whose findings are
-  warnings at any level. An entry for `E0` is always an error. `--warn-as-error` raises them like any
-  warning. An entry for a rule at `error` still fails when it is no longer needed, also for a path that
-  is not an analyzed file: exceptions to an error are kept current.
-- Within `warn_days` (default 14) of expiry: warning "expires in N days".
+- All allowlist findings (expired, miscounted, unused, stale overrides) emit at `error` and exit 1
+  (docs/adr/0011): exceptions are kept current even when a rule is `off` or for a path that is not an
+  analyzed file.
 - `max_days` (default 90): an `expires` later than today plus `max_days` fails the configuration.
 - `max_entries` (default 10): more entries fail the configuration.
 - Renewal means editing the config and writing a new reason.
@@ -288,20 +287,22 @@ the next line of the same file (docs/adr/0006).
 - `<ids>`: one or more rule ids or aliases, separated by commas or spaces. A reason after ` -- ` is
   required.
 - "Next line" counts lines the way every rule does: only LF, CRLF and a lone CR end a line.
-- It goes in the file that reports the finding: for R5a and R5b, the file with the repeated line, not
-  the ancestor or sibling it repeats.
-- Rules whose findings are about the whole file (R1a, R1b, R1c, C1) or its frontmatter (P1 to P5)
-  and rules of other file families (S1 to S14, A1 to A7, H1 to H9, M1 to M4) are not accepted; use an allowlist entry or an override.
+- It goes in the file that reports the finding: for R5a, the file with the repeated line, not
+  the ancestor it repeats.
+- Rules whose findings are about the whole file (R1a, R1b, R1c, R1e, C1) or its frontmatter (P1 to P5)
+  and rules of other file families (S1 to S14, A1 to A7, H1 to H9, M1 to M4, D1 to D4, X1 to X4, G1 to G5)
+  are not accepted; use an allowlist entry or an override.
 - The directive is ordinary text for the other rules: it counts toward R1a, R1b, R1c and R1d.
 - Directives run after overrides and before the allowlist, so a suppressed finding does not count
   toward an entry's `count`.
 - Pseudo rule `disable`: a malformed directive (no id, no reason, an unknown or retired id, a whole-file
-  rule, a stacked directive, or a line that starts like a directive but is not one) is an error on the
-  directive's line (exit 1; exit 2 stays for configuration errors); a rule a directive names with no finding of it on the next line is a
-  warning, also when the rule is off. No level or override changes `disable`.
+  rule, a stacked directive, or a line that starts like a directive but is not one) and a rule a
+  directive names with no finding of it on the next line both emit `error` on the directive's line
+  (exit 1; exit 2 stays for configuration errors), including when the rule is `off`. No level or
+  override changes `disable`.
 
 Because expiry depends on the date, a repository with no commits can turn red. Run CI on a
-weekly schedule so warnings appear before that happens.
+weekly schedule so expired entries are caught promptly.
 
 ## Fixes
 
@@ -365,24 +366,23 @@ exclusive.
 
 Every finding goes to stdout, sorted by file, line, rule (docs/adr/0004).
 
-- Text (default): `file:line: severity: rule-id: message`, one finding per line. `severity` is
-  `error` or `warning` (configs say `warn`). A finding about the whole file drops the line field:
-  `file: severity: rule-id: message`. (GNU has `sourcefile:lineno: message`, and `program: message`
-  when no source file is relevant; it has no form for a whole file.)
+- Text (default): `file:line: error: rule-id: message`, one finding per line. A finding about the
+  whole file drops the line field: `file: error: rule-id: message`. (GNU has `sourcefile:lineno:
+  message`, and `program: message` when no source file is relevant; it has no form for a whole file.)
 - `--format json`: one document `{"version": 1, "findings": [...]}`; each finding has `file`, `line`
-  (`null` for the whole file), `level` (`error` or `warning`), `rule`, `message` and `fix`: `null`, or
+  (`null` for the whole file), `level` (`"error"`), `rule`, `message` and `fix`: `null`, or
   `{"applicability": "safe" | "unsafe", "description", "edits": [...]}`, each edit with `file`,
   `start` and `end` (`{"line", "column"}`) and the replacement `text` (Fixes). `version` goes up
   only when a field is removed or changes meaning, not when one is added.
-- `--format github`: one workflow command per finding, `::error` or `::warning` with `file`, `line`
+- `--format github`: one workflow command per finding, `::error` with `file`, `line`
   (omitted for the whole file; GitHub has no whole-file annotation, and its API then reports
   `start_line` 0) and `title` set to the rule id,
   escaped like `escapeData` and `escapeProperty` in actions/toolkit `packages/core/src/command.ts`.
-  The message is the text-format line, so a finding past GitHub's annotation limits (10 errors and 10
-  warnings per step, 50 per job) keeps its location in the log. `action.yml` passes this format.
+  The message is the text-format line, so a finding past GitHub's annotation limits (10 errors per step,
+  50 per job) keeps its location in the log. `action.yml` passes this format.
 - `--format sarif`: one SARIF 2.1.0 log (the version GitHub code scanning reads): one run, the tool
   driver with a descriptor for every rule and pseudo rule, and one result per finding with `ruleId`,
-  `level` (`error` or `warning`), `message.text` and a physical location whose `uri` is the
+  `level` (`"error"`), `message.text` and a physical location whose `uri` is the
   percent-encoded relative path; `region.startLine` is omitted for a whole-file finding. A finding
   with a fix has `fixes` (one fix: `description`, and `artifactChanges` with a `deletedRegion` and
   `insertedContent` per edit); SARIF has no applicability, so an unsafe fix says so in its
@@ -399,8 +399,8 @@ allowlist entry can exempt a file; the pseudo rule `disable` reports per-line di
 directives). Usage and configuration errors go to stderr (configuration
 errors as `agentfile-lint: message`; argparse prints its own usage message), and so does the
 `--fix` summary. Exit `0`: no errors; `1`: at least one error; `2`: usage or configuration
-problem. `--warn-as-error` promotes warnings. The formats and exit codes are part of the
-contract; which version part a change to them needs is in `docs/versioning.md`.
+problem. The formats and exit codes are part of the contract; which version part a change to them
+needs is in `docs/versioning.md`.
 
 ## Subcommands
 
@@ -431,8 +431,9 @@ and `docs/pr-template-snippet.md` is the pull request prompt that asks for the r
   means one of the two tools is wrong; the normalisation is not adjusted to hide it.
 - Rule tests: every rule has passing and violating fixtures in `tests/test_rules.py`, checked by
   mutation (neutralizing the rule must fail its tests); `tests/test_check_pins.py` covers `check-pins`
-  and the JSON config; `tests/test_versioning.py` fails when a rule above `warn` is not listed as
-  graduated in the changelog.
+  and the JSON config; `tests/test_versioning.py` fails when presets use levels other than `error` or
+  `off`, diverge from registered rules, or disagree with `pyproject.toml`, `__version__`, and
+  `CHANGELOG.md`.
 - The temporary checkout leg also runs every rule at its specified level on the pinned checkout,
   writes the report, and pins the set of error-level hits that were judged by hand.
 - Timing test: a full scan of 46 synthetic files finishes in under a second.
@@ -461,8 +462,11 @@ diff of the pull request that upgrades the vendored copy.
 
 ## Versioning
 
-Semantic versions as git tags. New rules enter as `warn`; promoting a rule to `error` is a minor
-change with a changelog entry under `Graduated`; renaming or removing a rule id is a major change
-from 1.0, and before 1.0 a minor one listed under `Changed (breaking)`.
+Semantic versions as git tags. Objective rules and configured conventions enter `preset:default` at
+`error`; heuristic rules (`R3b`, `R4a`) and opt-in conventions (`C1`, `S5`–`S11`, `S13`) enter at `off`
+and are turned on at `error` in `preset:strict` or `preset:agentskills` (docs/adr/0011). Enabling a
+rule by default, changing a default limit, or adding a rule or option is a minor change; renaming or
+removing a rule id is a major change from 1.0, and before 1.0 a minor one listed under
+`Changed (breaking)` (docs/versioning.md).
 Consumers pin a full commit SHA with the version in a comment. The process (changelog rules, release,
 how consumers upgrade) is in `docs/versioning.md`.

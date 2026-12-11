@@ -12,7 +12,7 @@ changelog before moving a pin.
 |---|---|
 | Exit codes | major |
 | Output format, the behavior of `vendor` or `verify.py`, a removed or renamed rule id, rule alias or config key | major from 1.0; minor before 1.0, under "Changed (breaking)" |
-| A rule promoted from `warn` to `error`, a changed default limit, a new rule, a new option | minor |
+| A rule enabled by default, a changed default limit, a new rule, a new option | minor |
 | A bug fix in a rule or command, documentation | patch |
 
 Experimental features are marked "(experimental)" in the README and in their `--help`. They are
@@ -25,15 +25,12 @@ main command validates it, so it follows the rules for config keys.
 `CHANGELOG.md` follows Keep a Changelog. Every user-visible change has an entry in the section of
 the release that ships it (`Added`, `Changed`, `Fixed`, `Removed`).
 
-- A new rule enters the default preset at `warn`, or `off` when it is a heuristic (docs/adr/0003) or
-  checks for a reader the default does not target (docs/adr/0007). Whatever its specification calls
-  the intended severity, the preset ships no higher than `warn`; a repository raises it with `level = "error"` after a clean run.
-- Promoting a rule to `error` in the preset is a minor change and must be listed under a
-  `### Graduated` heading, one bullet per rule starting with the rule id in backticks.
+- `LEVELS` only accepts `error` and `off` (docs/adr/0011). Objective rules and configured conventions
+  enter `preset:default` at `error`; heuristic rules (`R3b`, `R4a`) and opt-in conventions (`C1`, `S5`–`S11`, `S13`)
+  enter at `off` and are turned on at `error` in `preset:strict` or `preset:agentskills`.
 - `tests/test_versioning.py` fails when a rule in any shipped preset (`agentfile_lint/presets/*.toml`)
-  is above `warn` and not listed under `Graduated` (`off` is allowed: lowering needs no entry), and when `pyproject.toml`, `__version__` and the newest
-  changelog section disagree. The pseudo rules `E0`, `allowlist` and `disable` are not in
-  any preset and have no level, so the warn-first policy does not apply to them.
+  uses an invalid level (`"error"` and `"off"` only), when the preset rule ids differ from the registered
+  `RULES`, or when `pyproject.toml`, `__version__` and the newest changelog section disagree.
 - Changing a default value changes every consumer that did not override it: say so under `Changed`.
 
 ## Branches and releasing
@@ -74,8 +71,8 @@ agree.
 - Vendored copy: run `agentfile-lint vendor --to <dir> --force` from the new tag's checkout; the
   diff of that change is the review. `verify.py` detects accidental edits only.
 
-After any upgrade run the normal check, and `agentfile-lint check-pins` if you use it; new `warn`
-output after an upgrade is expected and is the point of the warn-first policy.
+After any upgrade run the normal check, and `agentfile-lint check-pins` if you use it; review
+`CHANGELOG.md` beforehand so new `error` checks or changed defaults do not surprise CI.
 
 ## `check-pins` (experimental)
 

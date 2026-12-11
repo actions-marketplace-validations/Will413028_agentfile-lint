@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentfile-lint"
-version = "0.11.0"
+version = "0.17.0"
 description = "A linter for agent instruction files (AGENTS.md / CLAUDE.md), configured by TOML."
 readme = "README.md"
 license = { text = "MIT" }
@@ -19,3 +19,10 @@ include = ["agentfile_lint*"]
 
 [tool.setuptools.package-data]
 agentfile_lint = ["presets/*.toml", "_vendor/*.txt", "_yaml/LICENSE", "_yaml/PROVENANCE"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["agentfile_lint/_yaml", "tests/fixtures/legacy-oracle"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "BLE", "B904", "DTZ", "TID251", "RUF100", "PGH004"]

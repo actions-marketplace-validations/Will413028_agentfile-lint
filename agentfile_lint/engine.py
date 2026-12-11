@@ -15,34 +15,16 @@ from .rules import FAMILIES, FAMILY, INSTRUCTION, MODULES
 
 # Rules with no module and no `[rules]` level, always on: id -> description (`--list-rules`, SARIF).
 PSEUDO_RULES = {
-    allowlist.RULE_ID: "expired, no-longer-needed or miscounted allowlist entries, at the level of the entry's rule; warns before expiry and on an override glob that matches no file (always on)",
-    disable.RULE_ID: "malformed per-line directives; warns on a directive that suppresses nothing (always on)",
+    allowlist.RULE_ID: "expired, no-longer-needed or miscounted allowlist entries, and override globs that match no file (always on)",
+    disable.RULE_ID: "malformed or unused per-line directives (always on)",
     INPUT_RULE: "analyzed file is not valid UTF-8; only an allowlist entry can exempt it (always on)",
 }
 
 
-# Rules whose findings are warnings at any level (a module's `WARN_ONLY` ids).
-WARN_ONLY = frozenset(rule_id for module in MODULES for rule_id in getattr(module, "WARN_ONLY", ()))
-
-
-def _level(rule_level: str, finding: Finding) -> str:
-    """The level caps a finding: at `warn` it is never an error; `off` drops it. R6 emits warnings only."""
-    if rule_level == "off":
-        return "off"
-    return "warn" if rule_level == "warn" or finding.level == "warn" else "error"
-
-
-@dataclass
-class Analysis:
-    findings: list[Finding]
-    suppressed: list[Finding]  # dropped by a per-line directive or an allowlist entry (fix safety net 2)
-    texts: dict[str, str]      # what fixes' edits are computed on: analyzed files and the config, as stored
-
-
 def analyze(
-    root: Path, config: Config, today: datetime.date, warn_as_error: bool = False, use_git: bool = True,
+    root: Path, config: Config, today: datetime.date, use_git: bool = True,
 ) -> list[Finding]:
-    return run(root, config, today, warn_as_error, use_git).findings
+    return run(root, config, today, use_git).findings
 
 
 def edit_path(root: Path, path: Path) -> str:
@@ -65,8 +47,15 @@ def _dropped(before: list[Finding], after: list[Finding]) -> list[Finding]:
     return out
 
 
+@dataclass
+class Analysis:
+    findings: list[Finding]
+    suppressed: list[Finding]  # dropped by a per-line directive or an allowlist entry (fix safety net 2)
+    texts: dict[str, str]      # what fixes' edits are computed on: analyzed files and the config, as stored
+
+
 def run(
-    root: Path, config: Config, today: datetime.date, warn_as_error: bool = False, use_git: bool = True,
+    root: Path, config: Config, today: datetime.date, use_git: bool = True,
     replaced: dict[str, str] | None = None,
 ) -> Analysis:
     """`analyze` plus what was suppressed and the texts read. `replaced` (path -> text) stands in for
@@ -109,7 +98,7 @@ def run(
             found.extend(module.check_repo(ctx, params, levels))
         # Overrides before the allowlist: an entry for a path an override silences is no longer needed.
         for f in found:
-            level = _level(overrides.level_for(f.path, f.rule, base[f.rule], config.overrides), f)
+            level = overrides.level_for(f.path, f.rule, base[f.rule], config.overrides)
             if level != "off":
                 findings.append(replace(f, level=level))
     # Per-line directives before the allowlist: a suppressed finding never counts toward an entry's count.
@@ -122,12 +111,11 @@ def run(
     before = findings
 
     def level_of(rule: str, path: str) -> str:
-        """The highest level a finding of `rule` can have on `path`: what an entry's notes take."""
+        """The highest level a finding of `rule` can have on `path`."""
         known = config.rules.get(rule)
         if known is None:
-            return "error"  # E0 has no `[rules]` level: always an error
-        level = overrides.level_for(path, rule, known["level"], config.overrides)
-        return "warn" if level == "error" and rule in WARN_ONLY else level
+            return "error"
+        return overrides.level_for(path, rule, known["level"], config.overrides)
 
     # A file that is not valid UTF-8 had no rule run on it: n = 0 there says nothing, so no fix.
     findings = allowlist.apply(
@@ -135,7 +123,5 @@ def run(
     )
     suppressed += _dropped(before, findings)
     findings += overrides.stale(config.overrides, set(analyzed), root)
-    if warn_as_error:
-        findings = [replace(f, level="error") for f in findings]
     read = dict(stored) | ({config_key: source.text} if source else {})
     return Analysis(sorted(findings, key=Finding.sort_key), suppressed, read)

@@ -115,3 +115,23 @@ With `preset:strict`, the real ones among the sampled candidates:
 - Labels are one reviewer's, with a second reviewer spot-checking; findings from one repository are not
   independent, so the intervals in `docs/rules.md` are optimistic.
 - The checks ran at one commit per repository on 2026-11-03; the repositories have changed since.
+
+## Error-only & cross-harness rerun (2026-12-07, 0.17.0)
+
+Re-ran the same 22 exact baseline commits from `docs/field-report.md`, plus 20 public Codex repositories (`.codex/config.toml` / `AGENTS.override.md`) and 30 public Antigravity / `.agents/` / `GEMINI.md` repositories (discovered via GitHub code search, non-fork, anonymous).
+
+1. **Before tuning `preset:default` (`v0.16.0`)**:
+   - **22 baseline repos**: exit 1 rose from 6 / 22 (27.3%) in `0.5.0` to **14 / 22 (63.6%)** (`R1b` 20 in 8 repos, `S2` 199 in 8, `R5a` 67 in 3, `S14` 34 in 3, `R1c` 16 in 6, `P4` 5 in 1, `S1` 1 in 1).
+   - **20 Codex repos**: exit 1 in **9 / 20 (45.0%)**; 0 FPs on `X1`–`X4`, 1 FP on `R1c` (a repo whose `.codex/config.toml` raised `project_doc_max_bytes = 98304` while `R1c` used hardcoded 32 KiB).
+   - **30 `.agents/` / `GEMINI.md` repos**: exit 1 in **17 / 30 (56.7%)**; `G1`–`G3` caught 3 real `G3` loader-breaking errors on 1 of 8 `.agents/hooks.json` files (0 FPs), `G4`–`G5` 0 findings on 7 `mcp_config.json` files; **5 / 5 `R3a` findings were false positives** (backticked YAML keys like `test_flags` and naming prefix `Test_` on `.agents/rules/*.md`); `R1a` 24 KB also flagged a non-Antigravity 43 KB `GEMINI.md`.
+
+2. **After tuning `preset:default` (`0.17.0`)**:
+   - Moved soft guidance (`R1b` 200 lines, `S2` 500 lines, `GEMINI.md` 24 KB) and heuristic token matching (`R3a`, with tightened `Test[A-Z]`) to `preset:strict` (`S2` also in `preset:agentskills`), and let `R1c` honor `.codex/config.toml` `project_doc_max_bytes`.
+   - **22 baseline repos**: exit 1 dropped to **11 / 22 (50.0%)** (every remaining failure is a hard 32 KiB overflow `R1c`, `SKILL.md` broken link `S14` or broken YAML `S1`, `P4` `globs:` bug, or `R5a` duplicate).
+   - **20 Codex repos**: exit 1 dropped to **6 / 20 (30.0%)**; 0 `R1c` false positives (the `project_doc_max_bytes = 98304` repo now exits cleanly on Codex rules and reports only a genuine `A6` deprecated subagent tool).
+   - **30 `.agents/` / `GEMINI.md` repos**: exit 1 dropped to **11 / 30 (36.7%)**; 0 `R3a` false positives, real `G3` hook errors and `H9` `defaultMode` bugs preserved.
+   - **Runtime (before vs after `R3a` instruction-first skip + cached `discover` glob filters)**:
+     - 97,348-file repository: **2.54 s -> 1.62 s** subprocess wall clock (in-process discovery down **1.10 s -> 0.31 s**).
+     - 63,038-file repository: **3.10 s -> 1.20 s**.
+     - 22,193-file Python/AI repository: **2.85 s -> 0.96 s** (in-process **4.93 s -> 0.68 s**, **7.3x faster**).
+     - 2,103-file Codex repository: **2.63 s -> 0.28 s** (**9.5x faster**).

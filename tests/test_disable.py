@@ -29,8 +29,8 @@ class DisableTest(unittest.TestCase):
         dup = "Run make check before every push to the remote.\n"
         files = {"AGENTS.md": dup, "sub/AGENTS.md": directive("R1d -- long on purpose") + dup}
         r = run(files)
-        self.assertIn("sub/AGENTS.md:2: warning: R5a:", r.stdout)
-        self.assertIn("sub/AGENTS.md:1: warning: disable: directive for R1d suppresses nothing", r.stdout)
+        self.assertIn("sub/AGENTS.md:2: error: R5a:", r.stdout)
+        self.assertIn("sub/AGENTS.md:1: error: disable: directive for R1d suppresses nothing", r.stdout)
 
     def test_several_ids_and_aliases(self):
         dup = "Run make check before every push to the remote.\n"
@@ -45,7 +45,7 @@ class DisableTest(unittest.TestCase):
         files = {"AGENTS.md": directive("R5a -- not here") + dup, "sub/AGENTS.md": directive("R5a -- copy for the tool") + dup}
         r = run(files)
         self.assertNotIn("sub/AGENTS.md:2", r.stdout)
-        self.assertIn("AGENTS.md:1: warning: disable: directive for R5a suppresses nothing", r.stdout)
+        self.assertIn("AGENTS.md:1: error: disable: directive for R5a suppresses nothing", r.stdout)
 
     def test_reason_is_required(self):
         for body in ("R1d", "R1d --", "R1d -- ", "R1d --reason"):
@@ -85,16 +85,16 @@ class DisableTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 1)
                 self.assertIn("AGENTS.md:2: error: disable: malformed directive", r.stdout)
 
-    def test_unused_directive_warns(self):
+    def test_unused_directive_errors(self):
         r = run({"AGENTS.md": directive() + "short\n"})
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("AGENTS.md:1: warning: disable: directive for R1d suppresses nothing on the next line", r.stdout)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("AGENTS.md:1: error: disable: directive for R1d suppresses nothing on the next line", r.stdout)
         r = run({"AGENTS.md": "ok\n" + directive()})  # last line: there is no next line
-        self.assertIn("AGENTS.md:2: warning: disable:", r.stdout)
+        self.assertIn("AGENTS.md:2: error: disable:", r.stdout)
 
     def test_level_settings_do_not_change_disable(self):
         toml = '[[overrides]]\npaths = ["AGENTS.md"]\nrules = { R1d = "off" }\nreason = "x"\n'
-        r = run({"AGENTS.md": directive("R9 -- typo") + "ok\n"}, toml, "--warn-as-error")
+        r = run({"AGENTS.md": directive("R9 -- typo") + "ok\n"}, toml)
         self.assertEqual(r.returncode, 1)
         self.assertIn("error: disable: unknown rule", r.stdout)
 

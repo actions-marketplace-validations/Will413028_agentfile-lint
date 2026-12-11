@@ -8,8 +8,7 @@ from typing import Callable, Iterable
 # Pseudo rule for an instruction file that is not valid UTF-8. No rule module and no `[rules]` level:
 # it is always on, and only an allowlist entry can exempt a file.
 INPUT_RULE = "E0"
-# Config level -> printed severity. Configs say `warn`; output says `warning`, as gcc and GitHub do.
-SEVERITY = {"error": "error", "warn": "warning"}
+SEVERITY = {"error": "error"}
 # Version of the JSON document: goes up only when a field is removed or changes meaning.
 JSON_VERSION = 1
 
@@ -50,7 +49,7 @@ class Finding:
     line: int
     rule: str
     message: str
-    level: str = "error"  # error | warn
+    level: str = "error"  # error
     # Not part of the finding's identity: equality, sorting and the text format ignore it.
     fix: Fix | None = field(default=None, compare=False)
 

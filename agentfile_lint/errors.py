@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
-LEVELS = ("error", "warn", "off")
+LEVELS = ("error", "off")
 
 
 class ConfigError(Exception):
@@ -64,6 +64,8 @@ def expect_bool(value: Any, where: str) -> bool:
 
 
 def expect_level(value: Any, where: str) -> str:
+    if value == "warn":
+        raise ConfigError(f'{where}: "warn" was removed in 0.15.0; use "error" or "off"')
     if value not in LEVELS:
         raise ConfigError(f"{where}: expected one of {', '.join(LEVELS)}")
     return value

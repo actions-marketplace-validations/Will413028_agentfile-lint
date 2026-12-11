@@ -4,7 +4,7 @@ Merge rule: tables merge key by key (the child wins); every other value, lists i
 is replaced as a whole. Two lists concatenate along the `extends` chain instead (parents first):
 `[[overrides]]`, since replacing them would silently drop the overrides of the config a file extends
 (a file removes an inherited glob with an `unset` entry), and the `discover.extend_*` lists
-(`extend_globs`, `extend_skill_globs`, `extend_agents_globs`, `extend_hooks_globs`, `extend_mcp_globs`), which add to their
+(`extend_globs`, `extend_skill_globs`, `extend_agents_globs`, `extend_hooks_globs`, `extend_mcp_globs`, `extend_docs_globs`, `extend_codex_globs`, `extend_agy_hooks_globs`, `extend_agy_mcp_globs`), which add to their
 glob list the way ruff's `extend-select` adds to `select`.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import Any
 
 from . import allowlist, overrides as overrides_mod
 from .errors import (
-    LEVELS, ConfigError, check_keys, expect_int, expect_str, expect_str_list, expect_table_list, require_keys,
+    ConfigError, check_keys, expect_int, expect_level, expect_str, expect_str_list, expect_table_list, require_keys,
 )
 from .finding import INPUT_RULE
 from .rules import ALIASES, FAMILIES, INSTRUCTION, MODULES, RETIRED, RULES, SHARED
@@ -97,7 +97,6 @@ def to_jsonable(cfg: "Config") -> dict[str, Any]:
         "allowlist": {
             "max_days": cfg.allowlist.max_days,
             "max_entries": cfg.allowlist.max_entries,
-            "warn_days": cfg.allowlist.warn_days,
             "entries": [
                 {"rule": e.rule, "path": e.path, "count": e.count, "reason": e.reason, "expires": e.expires.isoformat()}
                 for e in cfg.entries
@@ -317,11 +316,15 @@ def _validate(raw: dict[str, Any], today: datetime.date) -> Config:
         lists[name] = list(raw.get(name, []))
 
     al = raw.get("allowlist", {})
-    check_keys(al, {"max_days", "max_entries", "warn_days", "entries"}, "allowlist")
+    check_keys(
+        al,
+        {"max_days", "max_entries", "entries"},
+        "allowlist",
+        {"warn_days": "removed in 0.15.0 (warnings were removed); delete this key"},
+    )
     settings = allowlist.Settings(
         max_days=expect_int(al.get("max_days"), "allowlist.max_days", 0),
         max_entries=expect_int(al.get("max_entries"), "allowlist.max_entries", 0),
-        warn_days=expect_int(al.get("warn_days"), "allowlist.warn_days", 0),
     )
 
     shared_raw = raw.get("shared", {})
@@ -341,8 +344,7 @@ def _validate(raw: dict[str, Any], today: datetime.date) -> Config:
                 raise ConfigError(f"rules.{rule_id}: missing")
             if not isinstance(rules_raw[rule_id], dict):
                 raise ConfigError(f"rules.{rule_id}: expected a table")
-            if rules_raw[rule_id].get("level") not in LEVELS:
-                raise ConfigError(f"rules.{rule_id}.level: expected one of {', '.join(LEVELS)}")
+            expect_level(rules_raw[rule_id].get("level"), f"rules.{rule_id}.level")
         tables = {rule_id: rules_raw[rule_id] for rule_id in ids}
         given = shared_raw.get(module.SHARED[0]) if hasattr(module, "SHARED") else None
         params[module.__name__], effective = module.validate(given, tables)

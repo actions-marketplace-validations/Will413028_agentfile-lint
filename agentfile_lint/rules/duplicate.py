@@ -1,15 +1,12 @@
-"""R5a and R5b: identical lines across instruction files (docs/adr/0005).
+"""R5a: identical lines a file repeats from an ancestor directory (docs/adr/0005, docs/adr/0011).
 
 A line (whitespace-collapsed, list marker removed) of at least `min_chars` characters that appears
-in two files is duplicated text. If one file is in an ancestor directory of the other, the descendant
-repeats what is already loaded: R5a, on the descendant's line. Which pairs count as ancestor and
-descendant is `ancestor_pairs`: `same-name` (two files with the same name, the ancestor in a strict
-ancestor directory, as one agent loads them) or `any` (also different names, and two files in one
-directory). Every other pair is a sibling pair: R5b. Lines are grouped once: a line that repeats an
-ancestor is never also reported as a sibling duplicate, even with R5a off. Both ids read
-`[shared.duplicates]`. Exact matches only; the whole tracked instruction-file set is always compared,
-never just the files named on the command line, except the files `exclude` matches: those are left out
-of the comparison entirely (neither reported nor used as the ancestor text).
+in two files, where one is in an ancestor directory of the other, is duplicated text on the
+descendant's line. Which pairs count as ancestor and descendant is `ancestor_pairs`: `same-name` (two
+files with the same name, the ancestor in a strict ancestor directory, as one agent loads them) or
+`any` (also different names, and two files in one directory). Reads `[shared.duplicates]`. Exact
+matches only; the whole tracked instruction-file set is always compared, except files `exclude`
+matches: those are left out of the comparison entirely (neither reported nor used as ancestor text).
 """
 from __future__ import annotations
 
@@ -25,7 +22,6 @@ from ._text import parent_dirs, prose_lines
 
 CHECKS = (
     ("R5a", "ancestor-duplicates", "lines a file repeats from a file in an ancestor directory"),
-    ("R5b", "sibling-duplicates", "lines repeated across files that are not ancestor and descendant"),
 )
 _KEYS = {"ancestor_pairs", "min_chars", "ignore_headings", "ignore_patterns", "exclude"}
 SHARED = ("duplicates", _KEYS)
@@ -33,7 +29,7 @@ _PAIRS = ("same-name", "any")
 _MARKER = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _TABLE_RULE = re.compile(r"^\|?[\s:|-]+\|?$")
 _REMOVED = {
-    "sibling_level": "removed in 0.7.0; sibling duplicates are R5b, with its own level (docs/adr/0005)",
+    "sibling_level": "removed in 0.7.0 and R5b was removed in 0.15.0 (docs/adr/0011); delete this key",
     # The 0.6 `[rules.R5]` keys; `exclude` is new in 0.8.0 and never lived there.
     **{key: "moved to [shared.duplicates] in 0.7.0 (docs/adr/0005)" for key in _KEYS - {"exclude"}},
 }
@@ -78,6 +74,8 @@ def _is_same_name_ancestor(a: str, b: str) -> bool:
 
 
 def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> list[Finding]:
+    if levels["R5a"] == "off":
+        return []
     ignore = [re.compile(p) for p in params["ignore_patterns"]]
     groups: dict[str, dict[str, int]] = {}  # normalized line -> {path: first line number}
     for path, text in ctx.files.items():
@@ -98,13 +96,6 @@ def check_repo(ctx: Context, params: dict[str, Any], levels: dict[str, str]) -> 
         shown = line if len(line) <= 60 else line[:57] + "..."
         for path, number in where.items():
             ancestors = sorted((o for o in where if o != path and is_ancestor(o, path)), key=lambda o: (-len(posixpath.dirname(o)), o))
-            if ancestors:  # grouped once: never also a sibling duplicate, whatever R5a's level
-                if levels["R5a"] != "off":
-                    found.append(Finding(path, number, "R5a", f"line repeats {ancestors[0]}:{where[ancestors[0]]} ({shown!r}); keep it in the ancestor only"))
-                continue
-            others = [o for o in where if o != path and not is_ancestor(path, o)]
-            if others and levels["R5b"] != "off":
-                names = ", ".join(f"{o}:{where[o]}" for o in sorted(others)[:3])
-                more = f" and {len(others) - 3} more" if len(others) > 3 else ""
-                found.append(Finding(path, number, "R5b", f"line also appears in sibling file(s) {names}{more} ({shown!r})"))
+            if ancestors:
+                found.append(Finding(path, number, "R5a", f"line repeats {ancestors[0]}:{where[ancestors[0]]} ({shown!r}); keep it in the ancestor only"))
     return found

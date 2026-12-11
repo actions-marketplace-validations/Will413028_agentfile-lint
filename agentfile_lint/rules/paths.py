@@ -5,7 +5,7 @@ reference is tried against several bases: the file's directory and each ancestor
 then the configured `base_dirs`; under each base also the `source_roots` prefixes and the
 `resolve_extensions`. Only tracked files (and their directories) count as existing.
 
-Heuristic by nature (false positives are expected), so it ships at `warn`.
+Heuristic by nature (false positives are expected), so it ships `off` in default and `error` in strict.
 """
 from __future__ import annotations
 

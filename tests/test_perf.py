@@ -16,7 +16,7 @@ class PerfTest(unittest.TestCase):
         best = None
         for _ in range(3):
             start = time.perf_counter()
-            r = helpers.run_new(root)
+            r = helpers.run_cli_subprocess(root)
             elapsed = time.perf_counter() - start
             self.assertEqual(r.returncode, 0, r.stderr)
             best = elapsed if best is None else min(best, elapsed)

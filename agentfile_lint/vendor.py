@@ -13,8 +13,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__
-
 PKG = Path(__file__).resolve().parent
 ENTRY_NAME = "agentfile-lint.py"
 BEGIN = "<!-- manifest:begin -->"

@@ -21,6 +21,7 @@ from agentfile_lint.finding import Finding, format_github
 SHARED = "Use 100% of the budget: split it a, b and c across the files"
 CONFIG = (
     '[rules.R1d]\nlevel = "error"\nmax_chars = 500\n'
+    '[rules.R1b]\nlevel = "error"\n'
     '[[rules.R1b.limits]]\nglob = "AGENTS.md"\nmax_lines = 1\n'
 )
 FILES = {
@@ -30,9 +31,9 @@ FILES = {
 }
 R5_MESSAGE = f"line repeats AGENTS.md:1 ('{SHARED}'); keep it in the ancestor only"
 TEXT = [
-    "AGENTS.md: warning: R1b: file is 2 lines, limit 1",
+    "AGENTS.md: error: R1b: file is 2 lines, limit 1",
     "AGENTS.md:2: error: R1d: line is 600 characters, limit 500",
-    f"a,b/AGENTS.md:1: warning: R5a: {R5_MESSAGE}",
+    f"a,b/AGENTS.md:1: error: R5a: {R5_MESSAGE}",
 ]
 
 
@@ -44,12 +45,7 @@ class TextFormatTest(unittest.TestCase):
     def test_every_finding_on_stdout_with_its_severity(self):
         r = run(FILES)
         self.assertEqual((r.returncode, r.stderr), (1, ""))
-        self.assertEqual(r.stdout.splitlines(), TEXT)  # sorted by file, line, rule; errors and warnings mixed
-
-    def test_warn_as_error_prints_error(self):
-        r = run(FILES, "--warn-as-error")
-        self.assertEqual(r.returncode, 1)
-        self.assertEqual(r.stdout.splitlines(), [x.replace(": warning: ", ": error: ") for x in TEXT])
+        self.assertEqual(r.stdout.splitlines(), TEXT)
 
     def test_format_text_is_the_default(self):
         self.assertEqual(run(FILES, "--format", "text").stdout, run(FILES).stdout)
@@ -62,7 +58,7 @@ class TextFormatTest(unittest.TestCase):
         for fmt in ("text", "json", "github"):
             r = helpers.subprocess.run([helpers.sys.executable, "-m", "agentfile_lint", "--format", fmt],
                                        cwd=root, env=env, capture_output=True)
-            self.assertEqual((r.returncode, r.stderr), (0, b""), fmt)
+            self.assertEqual((r.returncode, r.stderr), (1, b""), fmt)
             self.assertIn(line[:20].encode("utf-8"), r.stdout, fmt)  # R5a quotes the start of the line
 
     def test_unknown_format_is_a_usage_error(self):
@@ -78,9 +74,9 @@ class JsonFormatTest(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout), {
             "version": 1,
             "findings": [
-                {"file": "AGENTS.md", "line": None, "level": "warning", "rule": "R1b", "message": "file is 2 lines, limit 1", "fix": None},
+                {"file": "AGENTS.md", "line": None, "level": "error", "rule": "R1b", "message": "file is 2 lines, limit 1", "fix": None},
                 {"file": "AGENTS.md", "line": 2, "level": "error", "rule": "R1d", "message": "line is 600 characters, limit 500", "fix": None},
-                {"file": "a,b/AGENTS.md", "line": 1, "level": "warning", "rule": "R5a", "message": R5_MESSAGE, "fix": None},
+                {"file": "a,b/AGENTS.md", "line": 1, "level": "error", "rule": "R5a", "message": R5_MESSAGE, "fix": None},
             ],
         })
 
@@ -92,11 +88,10 @@ class JsonFormatTest(unittest.TestCase):
             self.assertNotEqual(r.stdout, "", args)
             self.assertEqual(json.loads(r.stdout), {"version": 1, "findings": []}, args)
 
-    def test_exit_code_follows_errors_not_the_format(self):
-        warn_only = {k: v for k, v in FILES.items() if k != "AGENTS.md"}
-        warn_only["AGENTS.md"] = SHARED + "\n"
+    def test_exit_code_is_consistent_across_formats(self):
+        clean = {"AGENTS.md": SHARED + "\n"}
         for fmt in ("text", "json", "github"):
-            self.assertEqual(run(warn_only, "--format", fmt).returncode, 0, fmt)
+            self.assertEqual(run(clean, "--format", fmt).returncode, 0, fmt)
             self.assertEqual(run(FILES, "--format", fmt).returncode, 1, fmt)
 
 
@@ -106,9 +101,9 @@ class GithubFormatTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (1, ""))
         self.assertEqual(r.stdout.splitlines(), [
             # Whole file: no `line`, so GitHub shows it on line 1; the message keeps the text line.
-            "::warning file=AGENTS.md,title=R1b::AGENTS.md: warning: R1b: file is 2 lines, limit 1",
+            "::error file=AGENTS.md,title=R1b::AGENTS.md: error: R1b: file is 2 lines, limit 1",
             "::error file=AGENTS.md,line=2,title=R1d::AGENTS.md:2: error: R1d: line is 600 characters, limit 500",
-            "::warning file=a%2Cb/AGENTS.md,line=1,title=R5a::a,b/AGENTS.md:1: warning: R5a: "
+            "::error file=a%2Cb/AGENTS.md,line=1,title=R5a::a,b/AGENTS.md:1: error: R5a: "
             + R5_MESSAGE.replace("%", "%25"),
         ])
 
@@ -123,9 +118,9 @@ class GithubFormatTest(unittest.TestCase):
         # actions/toolkit escapeProperty: escapeData plus `:` and `,`.
         for raw, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
             with self.subTest(repr(raw)):
-                out = format_github(Finding(f"d{raw}/f.md", 0, f"R{raw}1", "m", level="warn"))
-                data = f"d{raw}/f.md: warning: R{raw}1: m".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-                self.assertEqual(out, f"::warning file=d{escaped}/f.md,title=R{escaped}1::{data}")
+                out = format_github(Finding(f"d{raw}/f.md", 0, f"R{raw}1", "m"))
+                data = f"d{raw}/f.md: error: R{raw}1: m".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                self.assertEqual(out, f"::error file=d{escaped}/f.md,title=R{escaped}1::{data}")
 
     def test_action_passes_format_github(self):
         text = (helpers.REPO / "action.yml").read_text(encoding="utf-8")
@@ -165,12 +160,12 @@ class ActionRunScriptTest(unittest.TestCase):
         repo = helpers.make_repo({"AGENTS.md": SHARED + "\n", "a/AGENTS.md": SHARED + "\n"})
         shutil.move(str(repo), workspace / "sub")
         out = self.run_in(workspace, workspace / "sub")  # the step's working-directory
-        self.assertIn("::warning file=a/AGENTS.md,line=1,title=R5a::a/AGENTS.md:1:", out)
+        self.assertIn("::error file=a/AGENTS.md,line=1,title=R5a::a/AGENTS.md:1:", out)
 
     def test_subdirectory_of_the_workspace_repo_reports_paths_from_the_git_root(self):
         repo = helpers.make_repo({"AGENTS.md": SHARED + "\n", "a/AGENTS.md": SHARED + "\n"})
         out = self.run_in(repo, repo / "a")
-        self.assertIn("::warning file=a/AGENTS.md,line=1,title=R5a::", out)
+        self.assertIn("::error file=a/AGENTS.md,line=1,title=R5a::", out)
 
 
 class InputRuleTest(unittest.TestCase):

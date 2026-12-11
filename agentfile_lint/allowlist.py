@@ -5,8 +5,8 @@ below `count` (docs/adr/0005). n > count suppresses nothing and fails, so a new 
 hidden under an old exception; n < count fails asking to lower the count; n = 0 fails as no longer
 needed; an expired entry fails and suppresses nothing. Exceptions can only shrink.
 
-Those notes have the level of the entry's rule on the entry's path (`off` counts as `warn`), so an
-entry is never stricter than the rule it excepts: listing a warning's known findings cannot fail a run.
+Those notes use `error` severity (`off` still emits an unneeded-entry `error` because the exception
+Entry is stale and can safely be removed).
 
 Fixes (docs/design.md, Fixes), only for entries written in the config file the run loads: lowering
 `count` to n, and removing an entry whose file no longer violates the rule. Both are safe, and both
@@ -32,7 +32,6 @@ RULE_ID = "allowlist"
 class Settings:
     max_days: int
     max_entries: int
-    warn_days: int
 
 
 @dataclass(frozen=True)
@@ -158,8 +157,7 @@ def apply(
     `present` is the full set of analyzed paths (decision: always the full set, never argv).
     `editable` is the config file the run loads when `entries` are written in it (entries from a file
     it extends get no fix); `readable` the analyzed paths whose text the rules saw (default: all).
-    `level_of(rule, path)` is the highest level a finding of `rule` can have on `path` (error | warn |
-    off): the level of the entry's notes, where `off` gives `warn`.
+    `level_of(rule, path)` is the highest level a finding of `rule` can have on `path` (`error` | `off`).
     """
     editor = _Editor(editable, len(entries)) if editable is not None else None
     found: dict[tuple[str, str], int] = {}
@@ -181,8 +179,7 @@ def apply(
     for index, e in enumerate(entries):
         days = (e.expires - today).days
         n = found.get((e.rule, e.path), 0)
-        # An entry is never stricter than its rule on its path (an entry for a rule that is off warns).
-        level = "error" if level_of(e.rule, e.path) == "error" else "warn"
+        level = "error"
         if days < 0:
             notes.append(Finding(
                 e.path, 0, RULE_ID,
@@ -212,8 +209,4 @@ def apply(
                     f"entry for {e.rule} has count {e.count} but the file has {_findings(n)}; lower count to {n}",
                     level=level, fix=editor.lower(index, n) if editor else None,
                 ))
-        if days <= settings.warn_days:
-            notes.append(Finding(
-                e.path, 0, RULE_ID, f"entry for {e.rule} expires in {days} days ({e.expires})", level="warn",
-            ))
     return [f for f in findings if (f.rule, f.path) not in covered] + notes

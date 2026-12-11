@@ -22,7 +22,7 @@ BLOCK_END = "<!-- END:nextjs-agent-rules -->"
 LEGACY_LINE = re.compile(r"^([^:]+)(?::(\d+))?: (.*)$")
 LEGACY_SIZE = re.compile(r"^(\d+) bytes，上限 (\d+)$")
 LEGACY_LONG = re.compile(r"^一行 (\d+) 字元，上限 (\d+)$")
-NEW_LINE = re.compile(r"^([^:]+)(?::(\d+))?: (error|warning): ([A-Za-z0-9-]+): (.*)$")
+NEW_LINE = re.compile(r"^([^:]+)(?::(\d+))?: (error): ([A-Za-z0-9-]+): (.*)$")
 NEW_SIZE = re.compile(r"^file is (\d+) bytes, limit (\d+)$")
 NEW_LONG = re.compile(r"^line is (\d+) characters, limit (\d+)$")
 
@@ -74,10 +74,10 @@ def normalise_new(stdout: str) -> set[tuple]:
 
 def tier_files(delta: int) -> dict[str, str]:
     return {
-        "AGENTS.md": exact(ROOT + delta),
-        "sub/AGENTS.md": exact(SUB + delta),
-        "sub/deep/AGENTS.md": exact(NESTED + delta),
-        "a/b/c/AGENTS.md": exact(NESTED + delta),
+        "AGENTS.md": exact(ROOT + delta, "a"),
+        "sub/AGENTS.md": exact(SUB + delta, "b"),
+        "sub/deep/AGENTS.md": exact(NESTED + delta, "c"),
+        "a/b/c/AGENTS.md": exact(NESTED + delta, "d"),
     }
 
 

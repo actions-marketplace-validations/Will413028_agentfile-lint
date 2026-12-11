@@ -10,7 +10,7 @@ ENTRY = '[[allowlist.entries]]\nrule = "R1d"\npath = "AGENTS.md"\ncount = 3\nrea
 
 class LocatorTest(unittest.TestCase):
     def test_blocks_and_count(self):
-        text = "[rules.R1d]\nlevel = \"error\"\n\n" + ENTRY + "\n# next\n" + ENTRY.replace("count = 3", "count  =  12 # n") + "[rules.R2]\nlevel = \"warn\"\n"
+        text = "[rules.R1d]\nlevel = \"error\"\n\n" + ENTRY + "\n# next\n" + ENTRY.replace("count = 3", "count  =  12 # n") + "[rules.R2]\nlevel = \"error\"\n"
         a, b = toml_edit.entry_blocks(text, 2)
         self.assertEqual((a.header, a.last, a.removal_start, a.removal_end, a.count), (4, 9, 4, 10, (7, 9, 10)))
         self.assertEqual((b.header, b.last, b.removal_end, b.count), (12, 17, 17, (15, 11, 13)))
